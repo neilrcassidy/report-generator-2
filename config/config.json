@@ -117,6 +117,8 @@
   "texts": {
     "title": "Easy English Center",
     "heading": "Evaluación del {term} trimestre",
+    "console_running": "La aplicación está abierta en el navegador ({url}).\nNo cierres esta ventana mientras la uses: al cerrarla, la aplicación se detiene.",
+    "console_error_wait": "Pulsa Intro para cerrar.",
     "doubt_text": "<br/><br/>Si tiene alguna duda sobre los resultados, no dude en contactarnos en nuestro teléfono móvil: <a href='tel:{mobile_clean}' color='blue'>{mobile_display}</a>.",
     "labels": {
       "student": "ALUMNO/A:",

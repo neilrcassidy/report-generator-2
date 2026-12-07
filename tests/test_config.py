@@ -58,7 +58,7 @@ def test_bands_must_ascend(raw_config: dict[str, Any]) -> None:
 def test_first_band_must_start_at_zero(raw_config: dict[str, Any]) -> None:
     raw = copy.deepcopy(raw_config)
     raw["comment_bands"][0]["min_grade"] = 10
-    with pytest.raises(ValidationError, match="start at min_grade 0"):
+    with pytest.raises(ValidationError, match="first band must start at 0"):
         AppConfig.model_validate(raw)
 
 
@@ -197,3 +197,13 @@ def test_startup_prints_the_error_and_exits(
     assert err.startswith("Error in ")
     assert "comment_max_length" in err
     assert "Traceback" not in err
+
+
+def test_with_band_minimums_moves_only_the_given_bands() -> None:
+    config = load_config(PROJECT_ROOT / "config" / "config.json")
+    moved = config.with_band_minimums({"good": 50, "excellent": 95})
+    assert [b.min_grade for b in moved.comment_bands] == [0, 50, 75, 95]
+    assert moved.band_range("good") == (50, 74)
+    assert moved.band_range("excellent") == (95, 100)
+    assert [b.min_grade for b in config.comment_bands] == [0, 60, 75, 90]  # original untouched
+    assert config.with_band_minimums({}) is config

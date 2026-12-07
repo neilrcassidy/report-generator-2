@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{#- Comment texts and grade ranges are shared by all three terms, so no term tabs here. #}
+{% set hide_terms = true %}
 {% from "_macros.html" import icon, level_pill, char_counter %}
 {% block title %}Comentarios · {{ config.texts.title }}{% endblock %}
 {% block content %}
@@ -8,19 +10,62 @@
     <p class="muted">El boletín lleva el comentario de la franja en la que cae la calificación final.
       Escribe <code>{{ placeholder }}</code> donde quieras que aparezca el nombre del alumno
       y <code>{{ surname_placeholder }}</code> para sus apellidos.
-      Los alumnos con un comentario personalizado no se ven afectados.</p>
+      Los alumnos con un comentario personalizado no se ven afectados.
+      Los rangos y los textos se aplican a los boletines de los tres trimestres al guardar.</p>
   </div>
 </div>
 
-<form method="post" action="/settings/comments" class="stack">
+{#- data-warn-unsaved: unsaved.js makes the browser ask before leaving with changes; a form shown
+    again with errors holds unsaved values, so it starts dirty. #}
+<form method="post" action="/settings/comments" class="stack" data-warn-unsaved{% if has_errors %} data-dirty="true"{% endif %}>
+  {#- Grade ranges: one handle per band start (the first band always starts at 0).
+      Plain range inputs, so dragging, arrow keys and posting work without JS; static/js/ranges.js
+      keeps handles from crossing and updates the bar and the range numbers on the page live. #}
+  <section class="card range-editor" data-range-editor>
+    <div class="card-head">
+      <h2>Rangos de calificación</h2>
+      {% if not ranges_default %}
+      <button type="submit" name="reset" value="ranges" class="button button-ghost"
+              data-confirm="¿Volver a los rangos por defecto? Los boletines usarán de nuevo esos rangos.">
+        {{ icon('rotate-ccw') }}<span>Restablecer rangos</span></button>
+      {% endif %}
+    </div>
+    <p class="muted">Arrastra los marcadores para cambiar dónde empieza cada valoración.</p>
+    <div class="range-bar">
+      {% for band in editor %}
+      <div class="range-seg" data-seg="{{ band.level.key }}"
+           style="--level: {{ config.level_color(band.level.key) }}; --from: {{ band.range[0] }}; --to: {{ band.range[1] + 1 if not loop.last else 100 }}">
+        <span class="range-name">{{ band.level.label }}</span>
+        <span class="range-pct"><span data-range-min="{{ band.level.key }}">{{ band.range[0] }}</span>–<span data-range-max="{{ band.level.key }}">{{ band.range[1] }}</span> %</span>
+      </div>
+      {% endfor %}
+      {% for band in editor if band.handle %}
+      <input type="range" class="range-handle" name="min:{{ band.level.key }}" min="0" max="100" step="1"
+             value="{{ band.range[0] }}" data-handle aria-label="Inicio de {{ band.level.label }}"
+             {% if range_error %}aria-invalid="true" aria-describedby="ranges-error"{% endif %}>
+      {% endfor %}
+    </div>
+    {#- Each mark is centred on its value, like the handles; the % sits outside so 100 stays centred. #}
+    <div class="range-scale" aria-hidden="true">
+      {%- for at in [0, 25, 50, 75, 100] %}<span style="--at: {{ at }}">{{ at }}{% if loop.last %}<small class="range-unit">&nbsp;%</small>{% endif %}</span>{% endfor -%}
+    </div>
+    {% if range_error %}
+    <p class="field-error" id="ranges-error">{{ icon('circle-alert') }}<span>
+      {%- if range_error == 'range_order' -%}
+      Cada valoración debe empezar por encima de la anterior, con al menos un punto de rango, y no más allá del 100 %.
+      {%- else -%}
+      Los rangos deben ser números enteros del 0 al 100.
+      {%- endif -%}
+    </span></p>
+    {% endif %}
+  </section>
+
   {% for band in bands %}
   <section class="card">
     <div class="card-head">
       <h2 class="band-title">{{ level_pill(config, band.level) }}
-        <span class="muted">Calificación final {{ band.range[0] }}–{{ band.range[1] }} %</span></h2>
-      {% if band.is_default %}
-      <span class="badge badge-muted">Texto por defecto</span>
-      {% else %}
+        <span class="muted">Calificación final <span data-range-min="{{ band.level.key }}">{{ band.range[0] }}</span>–<span data-range-max="{{ band.level.key }}">{{ band.range[1] }}</span> %</span></h2>
+      {% if not band.is_default %}
       <button type="submit" name="reset" value="{{ band.level.key }}" class="button button-ghost"
               data-confirm="¿Volver al texto por defecto de «{{ band.level.label }}»? Se perderá el texto editado.">
         {{ icon('rotate-ccw') }}<span>Restablecer</span></button>
@@ -37,7 +82,7 @@
   </section>
   {% endfor %}
   <div class="form-footer">
-    <button type="submit" class="button">{{ icon('save') }}<span>Guardar comentarios</span></button>
+    <button type="submit" class="button">{{ icon('save') }}<span>Guardar cambios</span></button>
   </div>
 </form>
 {% endblock %}

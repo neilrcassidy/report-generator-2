@@ -58,3 +58,56 @@ It uses the same `data\report_generator.db` as the normal app and the same port,
 ### Tests and other commands
 
 Tests: `python -m uv run pytest`. See `CLAUDE.md` for the other development commands and the project conventions (they write `uv ...`; use `python -m uv ...` if uv isn't on your PATH).
+
+## The Windows app (for other PCs)
+
+On other PCs the app runs as `Boletines.exe`, with no Python or uv needed. It is a folder with
+`Boletines.exe`, an `_internal\` folder and `LEEME.txt` (Spanish instructions for the person using it),
+delivered as `Boletines-vX.Y.Z-windows.zip`.
+
+- **Opening it:** double-click `Boletines.exe`. A console window shows the address and the browser opens.
+  Closing the window stops the app. Opening it again while it runs just opens another browser tab. If
+  port 8000 is taken by another program, it uses a free one.
+- **First run:** Windows SmartScreen warns about an unsigned app. Click "Más información", then
+  "Ejecutar de todos modos" (once per version).
+- **Data:** it lives in `%LOCALAPPDATA%\Boletines\report_generator.db`, outside the app folder, so
+  replacing the folder on an update keeps everything. Each start first copies the database to
+  `%LOCALAPPDATA%\Boletines\backups\` (the newest 10 are kept), then runs any migrations.
+- **Version:** shown at the bottom of every page (`v0.2.0`). It comes from `src/report_generator/__init__.py`.
+
+### Build the zip on this PC
+
+```
+python -m uv run --group build python scripts/build_windows.py
+```
+
+It runs the tests, builds with PyInstaller (`packaging/boletines.spec`) and writes
+`dist\Boletines-vX.Y.Z-windows.zip` (about 36 MB). Add `--skip-tests` to skip the tests. To try the
+build without touching your own data, run `dist\Boletines\Boletines.exe` after setting
+`REPORT_GENERATOR_DATABASE_PATH` to a scratch file in that terminal.
+
+### Releasing a fix or a new version
+
+1. Make the change and check it: `python -m uv run pytest`. If you changed the database models, add a
+   migration (`python -m uv run alembic revision --autogenerate -m "..."`): his database upgrades
+   itself from it on the next start.
+2. Bump `__version__` in `src/report_generator/__init__.py` (e.g. `0.2.0` → `0.2.1`).
+3. Commit and push, then tag that commit and push the tag:
+
+   ```
+   git tag v0.2.1
+   git push origin v0.2.1
+   ```
+
+   GitHub Actions (`.github/workflows/release.yml`) checks that the tag matches `__version__`, runs the
+   tests, builds the zip on Windows and publishes it as a Release. It takes about 5 minutes; follow
+   it in the repo's **Actions** tab.
+4. Send him https://github.com/neilrcassidy/report-generator-2/releases/latest. He closes the app,
+   replaces the folder with the new zip's contents and opens `Boletines.exe` again (the steps are in
+   `LEEME.txt`).
+
+Instead of steps 3–4 you can build the zip locally (above) and send it directly.
+
+If an update goes wrong, his previous data is in `%LOCALAPPDATA%\Boletines\backups\`. Copy the newest
+file over `report_generator.db` (with the app closed), and send him the previous zip from the
+Releases page.

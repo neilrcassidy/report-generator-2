@@ -10,6 +10,7 @@ from sqlmodel import Session, col, select
 
 from report_generator.db.models import (
     AspectRating,
+    BandMinimum,
     CommentTemplate,
     ImprovementMark,
     ReportCard,
@@ -142,7 +143,9 @@ def comment_overrides(session: Session) -> dict[str, str]:
     return {t.level: t.text for t in session.exec(select(CommentTemplate)).all()}
 
 
-def save_comment_templates(session: Session, texts: Mapping[str, str | None]) -> None:
+def save_comment_templates(
+    session: Session, texts: Mapping[str, str | None], *, commit: bool = True
+) -> None:
     """Store each level's text; None removes the override (back to the config default)."""
     for level, text in texts.items():
         row = session.get(CommentTemplate, level)
@@ -155,4 +158,32 @@ def save_comment_templates(session: Session, texts: Mapping[str, str | None]) ->
             row.text = text
             row.updated_at = datetime.now(UTC)
             session.add(row)
-    session.commit()
+    if commit:
+        session.commit()
+
+
+# -- Grade ranges -------------------------------------------------------------
+
+
+def band_minimums(session: Session) -> dict[str, int]:
+    """Edited range starts by level key (levels missing here use config defaults)."""
+    return {b.level: b.min_grade for b in session.exec(select(BandMinimum)).all()}
+
+
+def save_band_minimums(
+    session: Session, minimums: Mapping[str, int | None], *, commit: bool = True
+) -> None:
+    """Store each level's range start; None removes the override (back to the config default)."""
+    for level, min_grade in minimums.items():
+        row = session.get(BandMinimum, level)
+        if min_grade is None:
+            if row is not None:
+                session.delete(row)
+        elif row is None:
+            session.add(BandMinimum(level=level, min_grade=min_grade))
+        else:
+            row.min_grade = min_grade
+            row.updated_at = datetime.now(UTC)
+            session.add(row)
+    if commit:
+        session.commit()

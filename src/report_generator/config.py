@@ -1,13 +1,13 @@
 """Loading and validation of config/config.json."""
 
 import json
-from itertools import pairwise
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from report_generator.domain.grading import Band
+from report_generator.domain.grading import Band, band_minimums_problem
 
 HexColor = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 NonEmpty = Annotated[str, Field(min_length=1)]
@@ -68,6 +68,9 @@ class Texts(_Model):
     heading: str  # "Evaluación del {term} trimestre"
     doubt_text: str = ""
     labels: Labels
+    # Packaged app's console window (__main__.py): {url} is the app's address.
+    console_running: str
+    console_error_wait: str
 
 
 class Phone(_Model):
@@ -114,11 +117,9 @@ class AppConfig(_Model):
         unknown = sorted(set(band_levels) - set(level_keys))
         if unknown:
             raise ValueError(f"comment bands use unknown levels: {', '.join(unknown)}")
-        mins = [b.min_grade for b in self.comment_bands]
-        if mins[0] != 0:
-            raise ValueError("the first comment band must start at min_grade 0")
-        if any(a >= b for a, b in pairwise(mins)):
-            raise ValueError("comment bands must be in strictly ascending min_grade order")
+        problem = band_minimums_problem([b.min_grade for b in self.comment_bands])
+        if problem:
+            raise ValueError(f"comment_bands min_grade: {problem}")
         too_long = [
             b.level for b in self.comment_bands if len(b.default_comment) > self.comment_max_length
         ]
@@ -129,6 +130,17 @@ class AppConfig(_Model):
         return self
 
     # -- lookups ---------------------------------------------------------------
+
+    def with_band_minimums(self, minimums: Mapping[str, int]) -> Self:
+        """This config with some bands starting elsewhere (ranges edited on the Comentarios page).
+        Callers validate first, with domain.grading.band_minimums_problem."""
+        if not minimums:
+            return self
+        bands = [
+            b.model_copy(update={"min_grade": minimums[b.level]}) if b.level in minimums else b
+            for b in self.comment_bands
+        ]
+        return self.model_copy(update={"comment_bands": bands})
 
     @property
     def bands(self) -> list[Band]:

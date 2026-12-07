@@ -1,24 +1,29 @@
 /* ==========================================================================
    Design tokens. Brand/status colours (--brand, --danger, --ok, --warning, --gauge-track) are set
    from config.json in base.html; everything else derives from them here.
+
+   Light and dark: each themed token is light-dark(<light>, <dark>), which follows color-scheme.
+   That is the system's choice, unless the header switch set data-theme on <html> (theme cookie).
    ========================================================================== */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 :root {
-  color-scheme: light;
+  --bg: light-dark(#f5f6f4, #121513);
+  --surface: light-dark(#ffffff, #1b1f1c);
+  --surface-sunken: light-dark(#f0f1ef, #161917);
+  --border: light-dark(#e1e3df, #2c322e);
+  --border-strong: light-dark(#c9ccc6, #3d443f);
+  --text: light-dark(#1c1f1d, #e7ebe8);
+  --text-muted: light-dark(#646a66, #9aa39d);
+  --track: light-dark(var(--gauge-track, #000), #3a403c);
 
-  --bg: #f5f6f4;
-  --surface: #ffffff;
-  --surface-sunken: #f0f1ef;
-  --border: #e1e3df;
-  --border-strong: #c9ccc6;
-  --text: #1c1f1d;
-  --text-muted: #646a66;
-  --track: var(--gauge-track, #000);
-
-  --brand-soft: color-mix(in srgb, var(--brand) 10%, var(--surface));
-  --brand-text: var(--brand);
+  --brand-soft: light-dark(color-mix(in srgb, var(--brand) 10%, var(--surface)), color-mix(in srgb, var(--brand) 22%, var(--surface)));
+  --brand-text: light-dark(var(--brand), color-mix(in srgb, var(--brand) 55%, white));
   --focus: color-mix(in srgb, var(--brand) 55%, transparent);
-  --row-hover: color-mix(in srgb, var(--brand) 4%, var(--surface));
-  --row-selected: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  --row-hover: light-dark(color-mix(in srgb, var(--brand) 4%, var(--surface)), color-mix(in srgb, var(--brand) 8%, var(--surface)));
+  --row-selected: light-dark(color-mix(in srgb, var(--brand) 10%, var(--surface)), color-mix(in srgb, var(--brand) 20%, var(--surface)));
 
   --space-1: .25rem;
   --space-2: .5rem;
@@ -33,9 +38,9 @@
   --radius-lg: 14px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgb(16 24 20 / .06);
-  --shadow: 0 1px 3px rgb(16 24 20 / .08), 0 4px 14px rgb(16 24 20 / .05);
-  --shadow-lg: 0 10px 40px rgb(16 24 20 / .18);
+  --shadow-sm: 0 1px 2px light-dark(rgb(16 24 20 / .06), rgb(0 0 0 / .4));
+  --shadow: 0 1px 3px light-dark(rgb(16 24 20 / .08), rgb(0 0 0 / .4)), 0 4px 14px light-dark(rgb(16 24 20 / .05), rgb(0 0 0 / .25));
+  --shadow-lg: 0 10px 40px light-dark(rgb(16 24 20 / .18), rgb(0 0 0 / .6));
 
   --text-xs: .78rem;
   --text-sm: .875rem;
@@ -50,26 +55,6 @@
   background: var(--bg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #121513;
-    --surface: #1b1f1c;
-    --surface-sunken: #161917;
-    --border: #2c322e;
-    --border-strong: #3d443f;
-    --text: #e7ebe8;
-    --text-muted: #9aa39d;
-    --track: #3a403c;
-    --brand-text: color-mix(in srgb, var(--brand) 55%, white);
-    --brand-soft: color-mix(in srgb, var(--brand) 22%, var(--surface));
-    --row-hover: color-mix(in srgb, var(--brand) 8%, var(--surface));
-    --row-selected: color-mix(in srgb, var(--brand) 20%, var(--surface));
-    --shadow-sm: 0 1px 2px rgb(0 0 0 / .4);
-    --shadow: 0 1px 3px rgb(0 0 0 / .4), 0 4px 14px rgb(0 0 0 / .25);
-    --shadow-lg: 0 10px 40px rgb(0 0 0 / .6);
-  }
-}
 
 /* ==========================================================================
    Base
@@ -108,15 +93,25 @@ p { margin: 0; }
 .site-header { background: var(--surface); border-bottom: 2px solid var(--brand); box-shadow: var(--shadow-sm); }
 .site-header-inner {
   max-width: 1040px; margin: 0 auto; padding: var(--space-3) var(--space-5);
-  display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
 }
 .brand { display: inline-flex; border-radius: var(--radius-sm); }
+/* Transparent PNGs straight on the header: logo.png in light, logo_dark.png in dark. */
 .brand img { display: block; width: auto; height: 46px; }
-.site-subtitle { font-size: var(--text-lg); color: var(--text); padding-bottom: 2px; }
+
+/* Things that depend on which theme is showing (not expressible with light-dark()):
+   the logo pair and the highlighted option of the Claro/Oscuro switch. */
+:root[data-theme="light"] .logo-dark,
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="light"] .theme-switch [data-theme-set="light"],
+:root[data-theme="dark"] .theme-switch [data-theme-set="dark"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .logo-dark { display: none; }
+  :root:not([data-theme]) .theme-switch [data-theme-set="light"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+}
 @media (prefers-color-scheme: dark) {
-  /* The logo is dark text on transparent: give it a light chip. */
-  .brand { background: #fff; padding: 4px 10px; border-radius: var(--radius); }
-  .brand img { height: 38px; }
+  :root:not([data-theme]) .logo-light { display: none; }
+  :root:not([data-theme]) .theme-switch [data-theme-set="dark"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
 }
 
 /* ==========================================================================
@@ -345,7 +340,7 @@ tbody.student.is-saved .summary-row { animation: saved-flash 2.2s ease-out; }
 /* ==========================================================================
    Header nav: term switcher + links
    ========================================================================== */
-.header-right { display: grid; justify-items: end; gap: var(--space-2); }
+.header-right { display: flex; justify-content: flex-end; }
 .header-nav { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; }
 .term-switch { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius); background: var(--surface-sunken); border: 1px solid var(--border); }
 .term-switch a {
@@ -354,6 +349,14 @@ tbody.student.is-saved .summary-row { animation: saved-flash 2.2s ease-out; }
 }
 .term-switch a:hover { color: var(--text); }
 .term-switch a.is-active { background: var(--brand); color: #fff; box-shadow: var(--shadow-sm); }
+.theme-switch { display: inline-flex; padding: 3px; gap: 2px; border-radius: var(--radius); background: var(--surface-sunken); border: 1px solid var(--border); }
+.theme-switch a {
+  display: inline-flex; align-items: center; gap: var(--space-1); padding: .3rem .6rem;
+  border-radius: calc(var(--radius) - 3px); font-size: var(--text-sm); font-weight: 600;
+  color: var(--text-muted); text-decoration: none; white-space: nowrap; transition: background-color .15s, color .15s;
+}
+.theme-switch a:hover { color: var(--text); }
+.theme-switch .icon { width: 1rem; height: 1rem; }
 .nav-link {
   display: inline-flex; align-items: center; gap: var(--space-1); padding: .35rem .6rem; border-radius: var(--radius-sm);
   color: var(--text-muted); text-decoration: none; font-size: var(--text-sm); font-weight: 600;
@@ -444,6 +447,58 @@ textarea:focus-visible { outline: none; border-color: var(--brand); box-shadow: 
 .danger-text { color: var(--danger); }
 .button-ghost.danger-text:not(:disabled):hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
 
+/* Grade range editor (Comentarios): a 0-100 bar of coloured bands with one handle per band
+   start. Handles are range inputs stretched by half a thumb on each side, so value N sits
+   exactly at N % of the bar; only the thumbs take the pointer. */
+.range-editor { --thumb: 18px; display: grid; gap: var(--space-3); }
+.range-editor .card-head h2 { margin: 0; font-size: var(--text-base); }
+.range-editor > .muted { margin: 0; }
+.range-bar { position: relative; height: 3.6rem; margin: var(--space-2) calc(var(--thumb) / 2) 0; }
+.range-seg {
+  position: absolute; top: 0; bottom: 0; left: calc(var(--from) * 1%); width: calc((var(--to) - var(--from)) * 1%);
+  display: grid; place-content: center; justify-items: center; gap: 1px; overflow: hidden; container-type: inline-size;
+  padding-inline: calc(var(--thumb) / 2 + 2px); /* keep text clear of the handles on both edges */
+  background: color-mix(in srgb, var(--level) 30%, var(--surface));
+  border-top: 5px solid var(--level);
+  color: color-mix(in srgb, var(--level) 45%, var(--text));
+  font-size: var(--text-xs); font-weight: 700; white-space: nowrap; text-align: center;
+}
+.range-seg:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.range-seg:nth-last-of-type(1) { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.range-pct { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Narrow bands drop the name, then the numbers (each comment card below still shows its range). */
+.range-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 4rem) { .range-name { display: none; } }
+@container (max-width: 3.4rem) { .range-pct { display: none; } }
+
+.range-handle {
+  position: absolute; top: -4px; bottom: -4px; left: calc(var(--thumb) / -2); width: calc(100% + var(--thumb));
+  height: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none;
+  appearance: none; -webkit-appearance: none; pointer-events: none;
+}
+.range-handle:focus-visible { box-shadow: none; outline: none; }
+.range-handle::-webkit-slider-runnable-track { height: 100%; background: transparent; border: 0; }
+.range-handle::-moz-range-track { height: 100%; background: transparent; border: 0; }
+.range-handle::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: ew-resize;
+  width: var(--thumb); height: calc(3.6rem + 8px); border-radius: 6px;
+  background: var(--surface); border: 2px solid var(--text); box-shadow: var(--shadow);
+}
+.range-handle::-moz-range-thumb {
+  pointer-events: auto; cursor: ew-resize; width: var(--thumb); height: calc(3.6rem + 8px); border-radius: 6px;
+  background: var(--surface); border: 2px solid var(--text); box-shadow: var(--shadow);
+}
+.range-handle:hover::-webkit-slider-thumb, .range-handle:active::-webkit-slider-thumb { border-color: var(--brand); }
+.range-handle:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--focus); border-color: var(--brand); }
+.range-handle:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--focus); border-color: var(--brand); }
+.range-handle[aria-invalid="true"]::-webkit-slider-thumb { border-color: var(--danger); }
+.range-scale {
+  position: relative; height: 1.4em; margin: 0 calc(var(--thumb) / 2);
+  font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums;
+}
+.range-scale > span { position: absolute; top: 0; left: calc(var(--at) * 1%); translate: -50% 0; }
+.range-unit { position: absolute; left: 100%; font-size: inherit; }
+
 .band-title { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; font-size: var(--text-base); }
 .band-title .muted { font-weight: 500; font-size: var(--text-sm); }
 code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: .9em; padding: .05rem .35rem; border-radius: var(--radius-sm); background: var(--surface-sunken); }
@@ -480,8 +535,15 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px); } }
 
+/* Claro/Oscuro: theme.js switches inside a view transition, so the whole page (logo included)
+   cross-fades from the old theme to the new one. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 350ms; animation-timing-function: ease; }
+
+.site-footer { padding: 0 var(--space-4) var(--space-5); text-align: center; font-size: var(--text-xs); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 }
 
 /* ==========================================================================
@@ -490,7 +552,7 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 @media (max-width: 720px) {
   main { padding: var(--space-5) var(--space-4) var(--space-7); }
   .site-header-inner { padding: var(--space-3) var(--space-4); }
-  .header-right { justify-items: start; }
+  .header-right { justify-content: flex-start; }
   .header-nav { justify-content: flex-start; }
   .site-header-inner { flex-wrap: wrap; }
   .rating { grid-template-columns: 1fr; }

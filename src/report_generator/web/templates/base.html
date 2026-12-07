@@ -5,7 +5,8 @@
   {%- else -%}/students?term={{ n }}{%- endif -%}
 {%- endmacro -%}
 <!doctype html>
-<html lang="es">
+{#- Theme: the cookie set by the Claro/Oscuro switch (static/js/theme.js); none = follow the system. -#}
+<html lang="es"{% if theme %} data-theme="{{ theme }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -31,25 +32,37 @@
   <script src="{{ url_for('static', path='js/selection.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/counter.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/rows.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/theme.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/ranges.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/unsaved.js') }}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Saltar al contenido</a>
   <header class="site-header">
     <div class="site-header-inner">
       <a href="/students" class="brand">
-        <img src="/assets/logo.png" alt="{{ config.texts.title }}" width="140" height="50">
+        <img class="logo-light" src="/assets/logo.png" alt="{{ config.texts.title }}" width="140" height="50">
+        <img class="logo-dark" src="/assets/logo_dark.png" alt="{{ config.texts.title }}" width="140" height="50">
       </a>
       <div class="header-right">
-        <span class="site-subtitle">{{ config.heading(term) }}</span>
         <nav class="header-nav" aria-label="Principal">
+          {#- Pages whose content is the same for every term set hide_terms (e.g. Comentarios). -#}
+          {% if not hide_terms %}
           <div class="term-switch" role="group" aria-label="Trimestre">
             {% for t in config.terms %}
             <a href="{{ term_url(loop.index) }}" class="{{ 'is-active' if loop.index == term }}"
                {% if loop.index == term %}aria-current="true"{% endif %}>{{ t.label }}</a>
             {% endfor %}
           </div>
+          {% endif %}
           <a class="nav-link {{ 'is-active' if request.url.path.startswith('/students') }}" href="/students">{{ icon('users') }}<span>Alumnos</span></a>
           <a class="nav-link {{ 'is-active' if request.url.path.startswith('/settings') }}" href="/settings/comments">{{ icon('message-square-text') }}<span>Comentarios</span></a>
+          {#- Plain links without JS (/theme sets the cookie and comes back); theme.js switches in place. -#}
+          {%- set here = request.url.path ~ ('?' ~ request.url.query if request.url.query else '') if request.method == 'GET' else '/students' %}
+          <div class="theme-switch" role="group" aria-label="Tema">
+            <a href="/theme?{{ {'mode': 'light', 'next': here} | urlencode }}" data-theme-set="light">{{ icon('sun') }}<span>Claro</span></a>
+            <a href="/theme?{{ {'mode': 'dark', 'next': here} | urlencode }}" data-theme-set="dark">{{ icon('moon') }}<span>Oscuro</span></a>
+          </div>
         </nav>
       </div>
     </div>
@@ -58,6 +71,8 @@
   <main id="main">
     {% block content %}{% endblock %}
   </main>
+  {#- Version, so "which version do you have?" has an answer (src/report_generator/__init__.py). #}
+  <footer class="site-footer muted">v{{ version }}</footer>
 
   {# Confirmation dialog used by forms with data-confirm and by hx-confirm (static/js/confirm.js). #}
   <dialog id="confirm-dialog" class="dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
@@ -84,8 +99,9 @@
     <span data-code="students_deleted">Se han eliminado {n} alumnos.</span>
     <span data-code="card_saved">Boletín guardado.</span>
     <span data-code="card_deleted">Boletín eliminado.</span>
-    <span data-code="comments_saved">Comentarios guardados.</span>
+    <span data-code="comments_saved">Cambios guardados.</span>
     <span data-code="comment_reset">Comentario restablecido al texto por defecto.</span>
+    <span data-code="ranges_reset">Rangos restablecidos a los valores por defecto.</span>
   </template>
 </body>
 </html>

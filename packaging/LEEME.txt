@@ -1,0 +1,31 @@
+BOLETINES - Easy English Center
+===============================
+
+ABRIR LA APLICACIÓN
+  Haz doble clic en Boletines.exe. Se abre una ventana negra y, a los pocos segundos, la
+  aplicación en el navegador. No cierres la ventana negra mientras la uses: al cerrarla, la
+  aplicación se detiene. Si vuelves a abrir Boletines.exe con la aplicación ya abierta,
+  solo se abre otra pestaña del navegador.
+
+  La primera vez, Windows puede mostrar "Windows protegió su PC". Pulsa "Más información"
+  y después "Ejecutar de todos modos". Solo pasa la primera vez con cada versión.
+
+  Consejo: clic derecho en Boletines.exe > "Anclar a Inicio" o "Enviar a > Escritorio
+  (crear acceso directo)" para tenerlo a mano.
+
+DÓNDE SE GUARDAN LOS DATOS
+  Los alumnos, boletines, comentarios y rangos se guardan fuera de esta carpeta, en:
+      %LOCALAPPDATA%\Boletines
+  (escribe esa ruta en la barra de direcciones del Explorador de archivos).
+  Cada vez que abres la aplicación se guarda una copia en la subcarpeta "backups"
+  (se conservan las 10 últimas).
+
+ACTUALIZAR A UNA VERSIÓN NUEVA
+  1. Cierra la aplicación (cierra la ventana negra).
+  2. Borra esta carpeta y descomprime la nueva versión (puede ser en el mismo sitio).
+  3. Abre Boletines.exe. Tus datos se conservan y se adaptan solos a la versión nueva.
+  La versión instalada aparece al pie de cada página (por ejemplo, "v0.2.0").
+
+HACER UNA COPIA DE SEGURIDAD
+  Con la aplicación cerrada, copia la carpeta %LOCALAPPDATA%\Boletines a un pendrive o a
+  la nube. Para recuperarla, vuelve a ponerla en el mismo sitio.

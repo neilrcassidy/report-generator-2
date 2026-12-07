@@ -1,0 +1,38 @@
+# Push a tag like v0.2.1 -> tests run, the Windows app is built, and the zip is attached to a
+# new GitHub Release (https://github.com/<owner>/<repo>/releases/latest). See README "Releasing".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write  # create the release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the tag matches the app version
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path src/report_generator/__init__.py -Pattern '__version__ = "(.+?)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} but __version__ is $version" }
+
+      - name: Install
+        run: uv sync --group build
+
+      - name: Test and build
+        run: uv run --group build python scripts/build_windows.py
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" (Get-ChildItem dist/*.zip) --title "Boletines ${{ github.ref_name }}" --generate-notes

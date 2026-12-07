@@ -2,6 +2,7 @@
 
 import html as html_lib
 import io
+import re
 
 from cards import HTMX, FormValue, card_form, create_student, save_card
 from fastapi.testclient import TestClient
@@ -94,12 +95,23 @@ def test_stale_warning_when_grade_moves_to_another_band(client: TestClient) -> N
     assert "se escribió para la franja" not in client.get(f"/students/{ana}?term=1").text
 
 
+def page_text(html: str) -> str:
+    """Visible text: tags removed, whitespace collapsed."""
+    return " ".join(html_lib.unescape(re.sub(r"<[^>]+>", " ", html)).split())
+
+
+def range_text(low: int, high: int) -> str:
+    return f"{low} – {high} %"  # noqa: RUF001 (en dash; spans around the numbers become spaces)
+
+
 def test_settings_page_lists_bands_with_ranges(client: TestClient) -> None:
     page = client.get("/settings/comments").text
+    text = page_text(page)
     for label, low, high in [("Excelente", 90, 100), ("Bien", 60, 74), ("Necesita mejorar", 0, 59)]:
         assert label in page
-        assert f"{low}–{high} %" in page  # noqa: RUF001 (the page uses an en dash)
-    assert page.count("Texto por defecto") == 4
+        assert f"Calificación final {range_text(low, high)}" in text
+    assert page.count("<span>Restablecer</span>") == 0  # all texts are the defaults
+    assert "por defecto</span>" not in page  # no badges
 
 
 def test_settings_save_changes_cards_without_custom_comment(client: TestClient) -> None:
@@ -113,7 +125,7 @@ def test_settings_save_changes_cards_without_custom_comment(client: TestClient) 
     assert response.headers["location"] == "/settings/comments?notice=comments_saved"
     assert "¡Enhorabuena, Ana!" in pdf_text(client, ana)
     assert "Solo Bea." in pdf_text(client, bea)
-    assert client.get("/settings/comments").text.count("Texto por defecto") == 3
+    assert client.get("/settings/comments").text.count("<span>Restablecer</span>") == 1
 
 
 def test_settings_reset_restores_default(client: TestClient) -> None:
@@ -126,7 +138,7 @@ def test_settings_reset_restores_default(client: TestClient) -> None:
     assert response.headers["location"] == "/settings/comments?notice=comment_reset"
     page = client.get("/settings/comments").text
     assert "Texto editado" not in page
-    assert page.count("Texto por defecto") == 4
+    assert page.count("<span>Restablecer</span>") == 0
 
 
 def test_new_student_form_includes_comment_block(client: TestClient) -> None:
@@ -214,3 +226,111 @@ def test_settings_reject_overlong_comment_and_keep_the_texts(client: TestClient)
     assert "Bien, {nombre}." in page  # what was typed is kept
     saved = html_lib.unescape(client.get("/settings/comments").text)
     assert "Bien, {nombre}." not in saved  # nothing was saved
+
+
+# -- Grade ranges ----------------------------------------------------------------------
+
+
+def handles(html: str) -> dict[str, str]:
+    return dict(re.findall(r'name="min:(\w+)" min="0" max="100" step="1"\s+value="(\d+)"', html))
+
+
+def save_ranges(
+    client: TestClient, good: object, very_good: object, excellent: object, **extra: str
+):
+    data = {"min:good": str(good), "min:very_good": str(very_good), "min:excellent": str(excellent)}
+    return client.post("/settings/comments", data={**data, **extra}, follow_redirects=False)
+
+
+def test_range_editor_shows_three_handles_and_the_save_button(client: TestClient) -> None:
+    page = client.get("/settings/comments").text
+    assert handles(page) == {"good": "60", "very_good": "75", "excellent": "90"}
+    assert "Restablecer rangos" not in page and "Rangos por defecto" not in page
+    assert "Guardar cambios" in page and "Guardar comentarios" not in page
+
+
+def test_saved_ranges_apply_to_every_card(client: TestClient) -> None:
+    ana = create_student(client, "Ana López", final="55")  # Necesita mejorar -> Bien
+    luis = create_student(client, "Luis Martín", final="92")  # Excelente -> Muy bien
+    eva = create_student(client, "Eva Sanz", final="96")  # Excelente stays
+    response = save_ranges(client, 50, 70, 95)
+    assert response.headers["location"] == "/settings/comments?notice=comments_saved"
+
+    page = client.get("/settings/comments").text
+    assert handles(page) == {"good": "50", "very_good": "70", "excellent": "95"}
+    text = page_text(page)
+    for low, high in [(95, 100), (70, 94), (50, 69), (0, 49)]:
+        assert f"Calificación final {range_text(low, high)}" in text
+    assert "Restablecer rangos" in page
+
+    # The list, the open-row preview and the PDFs all follow the new ranges.
+    rows = page_text(client.get("/students", params={"term": 1, "sort": "-level"}).text)
+    assert rows.index("Eva") < rows.index("Luis") < rows.index("Ana")
+    assert re.search(r"Ana López 55 % Bien", rows) and re.search(r"Luis Martín 92 % Muy bien", rows)
+    assert "Bien" in preview(client, final_grade="55", first_name="Ana")
+    assert "Ana ha realizado un buen trabajo durante este trimestre, aunque" in pdf_text(
+        client, ana
+    )
+    assert "Luis ha realizado un buen trabajo durante este trimestre, mostrando" in pdf_text(
+        client, luis
+    )
+    assert "Eva ha realizado un excelente trabajo" in pdf_text(client, eva)
+
+
+def test_invalid_ranges_are_rejected_and_nothing_is_saved(client: TestClient) -> None:
+    for good, very_good, excellent, message in [
+        (75, 60, 90, "debe empezar por encima de la anterior"),
+        (60, 60, 90, "debe empezar por encima de la anterior"),  # an empty band
+        (60, 75, 101, "debe empezar por encima de la anterior"),
+        (0, 75, 90, "debe empezar por encima de la anterior"),  # Necesita mejorar empty
+        ("", 75, 90, "números enteros"),
+        ("sesenta", 75, 90, "números enteros"),
+    ]:
+        response = save_ranges(
+            client, good, very_good, excellent, **{"text:good": "Nuevo {nombre}."}
+        )
+        assert response.status_code == 422, (good, very_good, excellent)
+        assert message in html_lib.unescape(response.text)
+    page = client.get("/settings/comments").text
+    assert handles(page) == {"good": "60", "very_good": "75", "excellent": "90"}
+    assert "Nuevo {nombre}." not in html_lib.unescape(page)  # texts weren't saved either
+
+
+def test_reset_ranges_restores_the_defaults(client: TestClient) -> None:
+    save_ranges(client, 50, 70, 95)
+    response = save_ranges(client, 50, 70, 95, reset="ranges")
+    assert response.headers["location"] == "/settings/comments?notice=ranges_reset"
+    page = client.get("/settings/comments").text
+    assert handles(page) == {"good": "60", "very_good": "75", "excellent": "90"}
+    assert "Restablecer rangos" not in page
+
+
+def test_moving_ranges_flags_custom_comments_written_for_another_band(client: TestClient) -> None:
+    ana = create_student(client, "Ana", final="92", comment_mode="custom", comment="Propio.")
+    save_ranges(client, 60, 75, 95)  # 92 is now Muy bien
+    page = html_lib.unescape(open_page(client, ana))
+    assert "se escribió para la franja «Excelente»" in page
+    assert "ahora corresponde a «Muy bien»" in page
+    assert "Propio." in pdf_text(client, ana)  # the text itself is kept
+
+
+def open_page(client: TestClient, student_id: int) -> str:
+    return client.get("/students", params={"term": 1, "open": student_id}).text
+
+
+def test_comments_form_warns_before_leaving_unsaved_changes(client: TestClient) -> None:
+    page = client.get("/settings/comments").text
+    assert "data-warn-unsaved" in page and "data-dirty" not in page
+    # Shown again with errors: the values on screen aren't saved, so it starts dirty.
+    rejected = save_ranges(client, 75, 60, 90)
+    assert rejected.status_code == 422
+    assert 'data-warn-unsaved data-dirty="true"' in rejected.text
+
+
+def test_comments_page_has_no_term_tabs(client: TestClient) -> None:
+    # Texts and ranges are shared by all terms, so the term tabs would do nothing here.
+    page = client.get("/settings/comments").text
+    assert "term-switch" not in page and "?term=" not in page
+    students = client.get("/students?term=2").text
+    assert "term-switch" in students
+    assert 'aria-current="true">2.º trimestre' in students

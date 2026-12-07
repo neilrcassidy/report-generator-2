@@ -40,13 +40,14 @@ def test_index_redirects_to_student_list(client: TestClient) -> None:
 def test_empty_list(client: TestClient) -> None:
     html = client.get("/students").text
     assert "Todavía no hay alumnos" in html
-    assert "Evaluación del primer trimestre" in html
+    assert 'aria-current="true">1.º trimestre' in html  # the header's term switch
+    assert "Evaluación del" not in html  # the heading is only on the PDF
     assert 'href="/students?term=1&amp;open=new"' in html
 
 
 def test_term_is_remembered_in_a_cookie(client: TestClient) -> None:
     client.get("/students?term=3")
-    assert "Evaluación del tercer trimestre" in client.get("/students").text
+    assert 'aria-current="true">3.º trimestre' in client.get("/students").text
     assert "Boletines · 3.º trimestre" in client.get("/students").text
 
 
@@ -151,7 +152,7 @@ def test_create_student_creates_card_for_the_term(client: TestClient) -> None:
     assert "Ana López" in page and "82 %" in page
     assert open_rows(page) == []
     assert f'class="student  is-saved" id="student-{params["saved"]}"' in page
-    assert "Evaluación del segundo trimestre" in page
+    assert 'aria-current="true">2.º trimestre' in page
 
 
 def test_save_and_add_another_opens_a_new_row(client: TestClient) -> None:

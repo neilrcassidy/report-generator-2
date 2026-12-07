@@ -7,6 +7,7 @@ and also what decides the band, so "60 %" never lands in the band below 60.
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import pairwise
 
 NAME_PLACEHOLDER = "{nombre}"  # first name
 SURNAME_PLACEHOLDER = "{apellidos}"  # last name(s)
@@ -34,6 +35,21 @@ def band_for(grade: float, bands: Sequence[Band]) -> Band:
         if rounded >= band.min_grade:
             chosen = band
     return chosen
+
+
+def band_minimums_problem(minimums: Sequence[int]) -> str | None:
+    """Why these band minimums (lowest band first) can't be used, or None if they can.
+
+    The first band starts at 0, each next one starts higher (so every band holds at least one
+    whole percentage), and none starts above 100.
+    """
+    if not minimums or minimums[0] != 0:
+        return "the first band must start at 0"
+    if any(a >= b for a, b in pairwise(minimums)):
+        return "bands must start in strictly ascending order"
+    if minimums[-1] > 100:
+        return "bands must start at 100 or below"
+    return None
 
 
 def fill_comment(template: str, first_name: str, last_name: str = "") -> str:

@@ -85,6 +85,14 @@ class ImprovementMark(SQLModel, table=True):
     card: ReportCard = Relationship(back_populates="improvements")
 
 
+class BandMinimum(SQLModel, table=True):
+    """Edited start of a level's grade range (Comentarios page). No row = the config's min_grade."""
+
+    level: str = Field(primary_key=True)
+    min_grade: int = Field(ge=0, le=100)
+    updated_at: datetime = Field(default_factory=_now)
+
+
 class CommentTemplate(SQLModel, table=True):
     """Edited standard comment for a band. No row = the config's default_comment."""
 
