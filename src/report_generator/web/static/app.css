@@ -154,8 +154,6 @@ p { margin: 0; }
 .button-ghost:not(:disabled):hover { background: var(--surface-sunken); color: var(--text); }
 .button-danger { background: var(--danger); }
 .button-danger:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 85%, black); }
-.button-danger-outline { background: var(--surface); color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--surface)); }
-.button-danger-outline:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }
 .button:disabled {
   opacity: .5; cursor: not-allowed; box-shadow: none; transform: none; filter: grayscale(.3);
 }

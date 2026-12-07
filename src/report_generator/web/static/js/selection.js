@@ -51,14 +51,6 @@
     const hint = form.querySelector("[data-hint]");
     if (hint) hint.hidden = !(n > 0 && withResults === 0);
 
-    const remove = form.querySelector('[data-action="delete"]');
-    if (remove) {
-      const d = remove.dataset;
-      setLabel(remove, n === 0 ? d.labelNone : all && n > 1 ? d.labelAll : fill(d.labelMany, n));
-      remove.disabled = n === 0;
-      remove.dataset.confirm = fill(n === 1 ? d.confirmOne : d.confirmMany, n);
-    }
-
     const clear = form.querySelector('[data-action="clear"]');
     if (clear) clear.disabled = n === 0;
   }

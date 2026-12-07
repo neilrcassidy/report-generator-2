@@ -48,21 +48,13 @@ def test_download_nothing_reportable_is_409(client: TestClient) -> None:
     assert client.get("/reports/download").status_code == 409
 
 
-def test_bulk_delete_removes_only_selected(client: TestClient) -> None:
-    ana, luis, eva = (create_student(client, n) for n in ("Ana", "Luis", "Eva"))
+def test_there_is_no_bulk_delete(client: TestClient) -> None:
+    # Students are deleted one at a time, from their own form (the open row).
+    ana, eva = (create_student(client, n) for n in ("Ana", "Eva"))
     response = client.post("/students/delete", data={"ids": [ana, eva]}, follow_redirects=False)
-    assert response.status_code == 303
-    assert response.headers["location"] == "/students?notice=students_deleted&n=2"
-    assert client.get(f"/students/{ana}").status_code == 404
-    assert client.get(f"/students/{eva}").status_code == 404
-    assert client.get(f"/students/{luis}").status_code == 200
-
-
-def test_bulk_delete_with_nothing_selected_deletes_nothing(client: TestClient) -> None:
-    ana = create_student(client, "Ana")
-    response = client.post("/students/delete", follow_redirects=False)
-    assert response.headers["location"] == "/students?notice=students_deleted&n=0"
+    assert response.status_code >= 400
     assert client.get(f"/students/{ana}").status_code == 200
+    assert client.get(f"/students/{eva}").status_code == 200
 
 
 def test_list_renders_selection_controls(client: TestClient) -> None:
@@ -75,7 +67,7 @@ def test_list_renders_selection_controls(client: TestClient) -> None:
     assert 'data-has-result="false"' in html
     assert '<input type="hidden" name="term" value="1">' in html
     assert 'formaction="/reports/download"' in html
-    assert 'formaction="/students/delete"' in html
+    assert 'formaction="/students/delete"' not in html and 'data-action="delete"' not in html
     assert 'data-label-many="Descargar {n} boletines (ZIP)"' in html
     assert 'src="/assets/logo.png"' in html
 
@@ -123,7 +115,7 @@ def test_notice_texts_live_in_template(client: TestClient) -> None:
     html = client.get("/students").text
     for code in (
         "student_created",
-        "students_deleted",
+        "student_deleted",
         "card_saved",
         "card_deleted",
         "comments_saved",

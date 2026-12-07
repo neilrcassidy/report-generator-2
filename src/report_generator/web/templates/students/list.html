@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Boletines · {{ config.term(term).label }}</h1>
-    <p class="muted">Abre un alumno para rellenar su boletín. Selecciona varios para descargarlos o eliminarlos.</p>
+    <p class="muted">Abre un alumno para rellenar su boletín. Selecciona varios para descargarlos.</p>
   </div>
   {% set new_url = state.url('new') %}
   <a class="button" href="{{ new_url }}" {% if has_students %}hx-get="{{ new_url }}" hx-push-url="{{ new_url }}" {{ rows_attrs | safe }}{% endif %}>
@@ -52,13 +52,6 @@
       <div class="selection-actions">
         <button type="button" class="button button-ghost" data-action="clear">
           {{ icon('x') }}<span>Quitar selección</span>
-        </button>
-        <button type="submit" class="button button-danger-outline" data-action="delete"
-                formaction="/students/delete" formmethod="post"
-                data-label-none="Eliminar" data-label-many="Eliminar ({n})" data-label-all="Eliminar todos"
-                data-confirm-one="¿Eliminar al alumno seleccionado y todos sus boletines? Esta acción no se puede deshacer."
-                data-confirm-many="¿Eliminar {n} alumnos y todos sus boletines? Esta acción no se puede deshacer.">
-          {{ icon('trash-2') }}<span data-label>Eliminar</span>
         </button>
         <button type="submit" class="button" data-action="download"
                 formaction="/reports/download" formmethod="get"

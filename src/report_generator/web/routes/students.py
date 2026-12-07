@@ -309,14 +309,6 @@ def list_students(
     return _list_page(request, session, config, state, parse_open(open_raw), saved=saved)
 
 
-@router.post("/delete")
-def delete_students(
-    session: SessionDep, ids: Annotated[list[int] | None, Form()] = None
-) -> RedirectResponse:
-    deleted = repo.delete_students(session, ids or [])
-    return _redirect("/students?" + urlencode({"notice": "students_deleted", "n": deleted}))
-
-
 # -- Creating and saving cards ------------------------------------------------
 
 

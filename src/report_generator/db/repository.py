@@ -69,14 +69,6 @@ def delete_student(session: Session, student: Student) -> None:
     session.commit()
 
 
-def delete_students(session: Session, ids: Iterable[int]) -> int:
-    students = get_students(session, ids)
-    for student in students:
-        session.delete(student)
-    session.commit()
-    return len(students)
-
-
 # -- Report cards -------------------------------------------------------------
 
 
