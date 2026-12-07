@@ -1,26 +1,36 @@
 {% from "_macros.html" import icon %}
+{%- macro term_url(n) -%}
+  {#- Same page for another term. Error pages after a POST have no GET equivalent: go to the list. -#}
+  {%- if request.method == "GET" -%}{{ request.url.remove_query_params(["notice", "n", "term"]).include_query_params(term=n) }}
+  {%- else -%}/students?term={{ n }}{%- endif -%}
+{%- endmacro -%}
 <!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  {# htmx 2 ignores 4xx responses by default; swap 422 so form errors show inline.
+     No class settling: rows.js reads and sets row classes right after a swap. #}
+  <meta name="htmx-config" content='{"responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "422", "swap": true}, {"code": "[45]..", "swap": false, "error": true}], "attributesToSettle": ["style", "width", "height"]}'>
   <title>{% block title %}{{ config.texts.title }}{% endblock %}</title>
   <link rel="icon" href="/assets/logo.png">
   <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
   <style>
     :root {
       --brand: {{ config.colors.green_dark }};
-      --tier-pass: {{ config.colors.green_light }};
-      --tier-average: {{ config.colors.yellow }};
-      --tier-fail: {{ config.colors.red }};
       --gauge-track: {{ config.colors.black }};
+      --danger: {{ config.colors.red }};
+      --ok: {{ config.colors.green_light }};
+      --warning: {{ config.colors.yellow }};
     }
   </style>
   <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/toast.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/confirm.js') }}" defer></script>
   <script src="{{ url_for('static', path='js/selection.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/counter.js') }}" defer></script>
+  <script src="{{ url_for('static', path='js/rows.js') }}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Saltar al contenido</a>
@@ -29,7 +39,19 @@
       <a href="/students" class="brand">
         <img src="/assets/logo.png" alt="{{ config.texts.title }}" width="140" height="50">
       </a>
-      <span class="site-subtitle">{{ config.texts.subtitle }}</span>
+      <div class="header-right">
+        <span class="site-subtitle">{{ config.heading(term) }}</span>
+        <nav class="header-nav" aria-label="Principal">
+          <div class="term-switch" role="group" aria-label="Trimestre">
+            {% for t in config.terms %}
+            <a href="{{ term_url(loop.index) }}" class="{{ 'is-active' if loop.index == term }}"
+               {% if loop.index == term %}aria-current="true"{% endif %}>{{ t.label }}</a>
+            {% endfor %}
+          </div>
+          <a class="nav-link {{ 'is-active' if request.url.path.startswith('/students') }}" href="/students">{{ icon('users') }}<span>Alumnos</span></a>
+          <a class="nav-link {{ 'is-active' if request.url.path.startswith('/settings') }}" href="/settings/comments">{{ icon('message-square-text') }}<span>Comentarios</span></a>
+        </nav>
+      </div>
     </div>
   </header>
 
@@ -45,7 +67,7 @@
       <p id="confirm-message" data-message></p>
       <div class="dialog-actions">
         <button value="cancel" class="button button-secondary" autofocus>Cancelar</button>
-        <button value="confirm" class="button button-danger">{{ icon('trash-2') }}<span>Eliminar</span></button>
+        <button value="confirm" class="button button-danger">{{ icon('trash-2') }}<span data-confirm-label>Eliminar</span></button>
       </div>
     </form>
   </dialog>
@@ -56,12 +78,14 @@
     <div class="toast">{{ icon('check') }}<span data-text></span></div>
   </template>
   <template id="notice-texts">
-    <span data-code="student_created">Alumno creado.</span>
+    <span data-code="student_created">Alumno y boletín creados.</span>
     <span data-code="student_deleted">Alumno eliminado.</span>
     <span data-code="students_deleted_one">Se ha eliminado 1 alumno.</span>
     <span data-code="students_deleted">Se han eliminado {n} alumnos.</span>
-    <span data-code="exam_added">Examen añadido.</span>
-    <span data-code="exam_deleted">Examen eliminado.</span>
+    <span data-code="card_saved">Boletín guardado.</span>
+    <span data-code="card_deleted">Boletín eliminado.</span>
+    <span data-code="comments_saved">Comentarios guardados.</span>
+    <span data-code="comment_reset">Comentario restablecido al texto por defecto.</span>
   </template>
 </body>
 </html>

@@ -11,14 +11,18 @@
     if (label) label.textContent = text;
   }
 
+  // The row checkboxes live in the table and join the form with form="selection" (so an open
+  // row can hold its own form): find them through form.elements, not inside the form.
+  const controls = (form, selector) => [...form.elements].filter((el) => el.matches(selector));
+
   function update(form) {
-    const rows = [...form.querySelectorAll("[data-select-row]")];
+    const rows = controls(form, "[data-select-row]");
     const selected = rows.filter((box) => box.checked);
     const n = selected.length;
     const withResults = selected.filter((box) => box.dataset.hasResult === "true").length;
     const all = rows.length > 0 && n === rows.length;
 
-    const master = form.querySelector("[data-select-all]");
+    const [master] = controls(form, "[data-select-all]");
     if (master) {
       master.checked = all;
       master.indeterminate = n > 0 && !all;
@@ -34,7 +38,7 @@
       count.textContent = n === 0 ? d.labelNone : n === 1 ? d.labelOne : fill(d.labelMany, n);
     }
 
-    // Download: counts only students that have exams (the others have no report).
+    // Download: counts only students that have a card this term (the others have no report).
     const download = form.querySelector('[data-action="download"]');
     if (download) {
       const d = download.dataset;
@@ -64,10 +68,10 @@
   }
 
   document.addEventListener("change", (event) => {
-    const form = event.target.closest("form[data-selection]");
-    if (!form) return;
+    const form = event.target.form;
+    if (!form?.matches("[data-selection]")) return;
     if (event.target.matches("[data-select-all]")) {
-      for (const box of form.querySelectorAll("[data-select-row]")) box.checked = event.target.checked;
+      for (const box of controls(form, "[data-select-row]")) box.checked = event.target.checked;
     }
     update(form);
   });
@@ -76,11 +80,11 @@
     const button = event.target.closest('[data-action="clear"]');
     const form = button?.closest("form[data-selection]");
     if (!form) return;
-    for (const box of form.querySelectorAll("[data-select-row], [data-select-all]")) box.checked = false;
+    for (const box of controls(form, "[data-select-row], [data-select-all]")) box.checked = false;
     update(form);
   });
 
-  // Search/filter swaps the rows: the new rows start unselected.
+  // Swapped rows (search, filter, opening a row) come back with their ticks from the server.
   document.addEventListener("htmx:afterSwap", init);
   // Back/forward cache can restore ticked boxes without firing change events.
   window.addEventListener("pageshow", init);

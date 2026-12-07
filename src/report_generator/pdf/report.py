@@ -1,61 +1,75 @@
-"""The mock exam report card PDF (layout ported from the prototype)."""
+"""The term report card PDF (header and footer ported from the prototype)."""
 
 import io
 import re
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.colors import Color
-from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_JUSTIFY
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Flowable, Indenter, Paragraph, SimpleDocTemplate, Spacer, Table
 from reportlab.platypus.doctemplate import BaseDocTemplate
 
-from report_generator.config import AppConfig
-from report_generator.domain.scoring import StudentResult, Tier
-from report_generator.pdf.flowables import ProgressBar, SectionHeader, SemiCircleGauge
+from report_generator.config import AppConfig, Level
+from report_generator.pdf.flowables import (
+    HAIRLINE,
+    MUTED_TEXT,
+    CheckItem,
+    LevelBar,
+    RingGauge,
+    SectionTitle,
+)
 
 ASSETS_DIR = Path(__file__).parent / "assets"
 PAGE_WIDTH, PAGE_HEIGHT = A4
 SIDE_MARGIN = 40
+CONTENT_WIDTH = 515  # between the margins; every section spans it, like the header rule
+SECTION_GAP = 16
+FRAME_PADDING = 6  # ReportLab's default Frame padding
+COMMENT_SIZE = 11  # comment font size (pt); the form check requires the report fits at this size
+# Safety net: a report must stay on one page. If it still overflows (e.g. a standard comment
+# edited after a card was saved, plus a long name), the comment is set smaller, down to:
+MIN_COMMENT_SIZE = 8.5
+COMMENT_SIZE_STEP = 0.5
 
 
 @dataclass(frozen=True)
 class ReportInput:
+    """Everything one report card shows. Grades are already rounded, levels already chosen."""
+
     student_name: str
-    certification: str
-    result: StudentResult
+    term: int  # 1-3
+    final_grade: int
+    final_level: str  # level key of the final grade's band (colours the ring)
+    ratings: Mapping[str, str]  # aspect key -> level key
+    comment: str  # final text, placeholders already filled
+    improvements: frozenset[str] = frozenset()  # ticked "aspectos a seguir mejorando" keys
 
 
 class _Palette:
     def __init__(self, config: AppConfig) -> None:
-        c = config.colors
-        self.green_dark = colors.HexColor(c.green_dark)
-        self.background = colors.HexColor(c.black)
-        self._by_tier = {
-            Tier.PASS: colors.HexColor(c.green_light),
-            Tier.AVERAGE: colors.HexColor(c.yellow),
-            Tier.FAIL: colors.HexColor(c.red),
-        }
+        self._config = config
+        self.brand = colors.HexColor(config.colors.green_dark)
 
-    def for_tier(self, tier: Tier) -> Color:
-        return self._by_tier[tier]
+    def for_level(self, level_key: str) -> Color:
+        return colors.HexColor(self._config.level_color(level_key))
 
 
 # -- Page decorations ---------------------------------------------------------
 
 
-def _draw_header(canv: Canvas, config: AppConfig, palette: _Palette) -> None:
+def _draw_header(canv: Canvas, heading: str, palette: _Palette) -> None:
     canv.saveState()
-    logo = ASSETS_DIR / "logo.png"
     canv.drawImage(
-        str(logo),
+        str(ASSETS_DIR / "logo.png"),
         SIDE_MARGIN,
         PAGE_HEIGHT - 85,
         width=140,
@@ -63,11 +77,10 @@ def _draw_header(canv: Canvas, config: AppConfig, palette: _Palette) -> None:
         preserveAspectRatio=True,
         mask="auto",
     )
-    subtitle = config.texts.subtitle
     canv.setFont("Helvetica", 14)
     canv.setFillColor(colors.black)
-    canv.drawRightString(PAGE_WIDTH - SIDE_MARGIN, PAGE_HEIGHT - 80, subtitle)
-    canv.setStrokeColor(palette.green_dark)
+    canv.drawRightString(PAGE_WIDTH - SIDE_MARGIN, PAGE_HEIGHT - 80, heading)
+    canv.setStrokeColor(palette.brand)
     canv.setLineWidth(2)
     canv.line(SIDE_MARGIN, PAGE_HEIGHT - 85, PAGE_WIDTH - SIDE_MARGIN, PAGE_HEIGHT - 85)
     canv.restoreState()
@@ -92,7 +105,7 @@ def _draw_footer(canv: Canvas, config: AppConfig, palette: _Palette) -> None:
     ]
 
     canv.saveState()
-    canv.setFillColor(palette.green_dark)
+    canv.setFillColor(palette.brand)
     canv.rect(0, 0, PAGE_WIDTH, footer_height, fill=1, stroke=0)
     center_y = footer_height / 2
     canv.setFont("Helvetica", font_size)
@@ -127,24 +140,6 @@ def _draw_footer(canv: Canvas, config: AppConfig, palette: _Palette) -> None:
 # -- Body ---------------------------------------------------------------------
 
 
-def _conclusion_text(config: AppConfig, tier: Tier) -> str:
-    texts = config.texts
-    return {
-        Tier.PASS: texts.pass_conclusion_text,
-        Tier.AVERAGE: texts.average_conclusion_text,
-        Tier.FAIL: texts.fail_conclusion_text,
-    }[tier]
-
-
-def _status_text(config: AppConfig, tier: Tier) -> str:
-    texts = config.texts
-    return {
-        Tier.PASS: texts.status_pass,
-        Tier.AVERAGE: texts.status_average,
-        Tier.FAIL: texts.status_fail,
-    }[tier]
-
-
 def _doubt_text(config: AppConfig) -> str:
     mobile = config.contacts.phone.mobile
     if not (config.texts.doubt_text and mobile):
@@ -154,50 +149,27 @@ def _doubt_text(config: AppConfig) -> str:
     )
 
 
-def _body(report: ReportInput, config: AppConfig, palette: _Palette) -> list[Flowable]:
+def _comment_markup(comment: str) -> str:
+    """Teacher-written text: escape ReportLab markup, keep line breaks."""
+    return escape(comment.strip()).replace("\r\n", "\n").replace("\n", "<br/>")
+
+
+def _body(
+    report: ReportInput, config: AppConfig, palette: _Palette, comment_size: float
+) -> list[Flowable]:
     styles = getSampleStyleSheet()
     label_style = ParagraphStyle("InfoLabel", parent=styles["Normal"], fontSize=12, leading=13)
-    data_style = ParagraphStyle(
-        "InfoData", parent=styles["Heading3"], fontSize=14, leading=16, spaceAfter=5
+    name_style = ParagraphStyle(
+        "InfoData", parent=styles["Heading3"], fontSize=16, leading=19, spaceAfter=5
     )
-    justified = ParagraphStyle(
-        "Justified", parent=styles["Normal"], alignment=TA_JUSTIFY, leading=12, fontSize=11
-    )
-    skill_style = ParagraphStyle("Skill", parent=styles["Normal"], leading=12, fontSize=11)
-    status_style = ParagraphStyle(
-        "Status", parent=styles["Heading3"], alignment=TA_CENTER, fontSize=16
-    )
-
     labels = config.texts.labels
-    result = report.result
-    group = config.group_for(report.certification)
-    elements: list[Flowable] = []
 
-    if config.texts.intro_text:
-        intro = config.texts.intro_text.replace("{min_pass}", str(group.pass_threshold))
-        elements += [Paragraph(intro, justified), Spacer(1, 10)]
-
-    def label(text: str) -> Paragraph:
-        return Paragraph(f"<b>{escape(text)}</b>", label_style)
-
-    info = Table(
+    student = Table(
         [
-            [label(labels.student), label(labels.certification)],
-            [
-                Paragraph(escape(report.student_name), data_style),
-                Paragraph(escape(report.certification), data_style),
-            ],
+            [Paragraph(f"<b>{escape(labels.student)}</b>", label_style)],
+            [Paragraph(escape(report.student_name), name_style)],
         ],
-        colWidths=[300, 200],
-        style=[
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 0),
-            ("BOTTOMPADDING", (0, 1), (-1, 1), 12),
-        ],
-    )
-    exams = Table(
-        [[label(labels.exams_done)], [Paragraph(str(result.exams_done), data_style)]],
-        colWidths=[500],
+        colWidths=[515],
         style=[
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
             ("LEFTPADDING", (0, 0), (-1, -1), 0),
@@ -205,45 +177,158 @@ def _body(report: ReportInput, config: AppConfig, palette: _Palette) -> list[Flo
             ("LINEBELOW", (0, 1), (-1, 1), 1.2, colors.grey),
         ],
     )
-    elements += [info, Spacer(1, 5), exams, Spacer(1, 5)]
 
-    left: list[Flowable] = [
-        SectionHeader(labels.individual_score, palette.green_dark, width=240, height=25),
-        Spacer(1, 8),
-    ]
-    for skill in result.skills:
-        left += [
-            Paragraph(escape(skill.skill), skill_style),
-            Spacer(1, 3),
-            ProgressBar(skill.score, palette.for_tier(skill.tier), palette.background, width=210),
-            Spacer(1, 15),
-        ]
-    right: list[Flowable] = [
-        SectionHeader(labels.total_score, palette.green_dark, width=200, height=25),
-        Indenter(10, 0),
-        SemiCircleGauge(result.overall, palette.for_tier(result.tier), palette.background),
-        Spacer(1, 2),
-        Indenter(-10, 0),
-        SectionHeader(labels.status, palette.green_dark, width=200, height=20),
-        Paragraph(_status_text(config, result.tier), status_style),
-    ]
-    elements += [
-        Table(
-            [[left, right]],
-            colWidths=[270, 230],
-            style=[("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (1, 0), (1, 0), 20)],
-        ),
-        Spacer(1, 10),
+    return [
+        Spacer(1, 6),
+        student,
+        Spacer(1, 16),
+        # The page frame pads its content by FRAME_PADDING; undo it so sections (and plain
+        # paragraphs) start exactly on the header rule, like the full-width tables above.
+        Indenter(-FRAME_PADDING, -FRAME_PADDING),
+        *_grades_section(report, config, palette),
+        Spacer(1, SECTION_GAP),
+        *_ratings_section(report, config, palette),
+        Spacer(1, SECTION_GAP),
+        *_improvements_section(report, config, palette),
+        Spacer(1, SECTION_GAP),
+        *_comment_section(report, config, palette, comment_size),
+        Indenter(FRAME_PADDING, FRAME_PADDING),
     ]
 
-    conclusion = _conclusion_text(config, result.tier)
-    if conclusion:
-        elements.append(Paragraph(conclusion + _doubt_text(config), justified))
-    return elements
+
+def _section(title: str, content: Flowable | list[Flowable], palette: _Palette) -> list[Flowable]:
+    """Quiet title, then the content. Plain flowables (not one table), so a long comment
+    can still flow; the title is kept on the same page as what follows it."""
+    heading = SectionTitle(title, palette.brand, width=CONTENT_WIDTH)
+    heading.keepWithNext = True
+    gap = Spacer(1, 8)
+    gap.keepWithNext = True
+    return [heading, gap, *(content if isinstance(content, list) else [content])]
 
 
-def render_report(report: ReportInput, config: AppConfig) -> bytes:
+def _plain_table(
+    rows: list[list[Any]],
+    col_widths: list[float],
+    extra: Sequence[Any] = (),  # more TableStyle commands
+) -> Table:
+    """A table with no side padding and vertically centred cells."""
+    return Table(
+        rows,
+        colWidths=col_widths,
+        style=[
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 0),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+            *extra,
+        ],
+    )
+
+
+def _grades_section(report: ReportInput, config: AppConfig, palette: _Palette) -> list[Flowable]:
+    """Calificación final: one large ring, centred on the page."""
+    level = config.level(report.final_level)
+    ring = RingGauge(
+        report.final_grade,
+        palette.for_level(report.final_level),
+        level.label,
+        width=CONTENT_WIDTH,
+        radius=70,
+        thickness=14,
+        number_size=34,
+        label_size=11,
+    )
+    return _section(config.texts.labels.final_grade, ring, palette)
+
+
+def filled_segments(level_key: str, levels: list[Level]) -> int:
+    """How many bar sections a level fills: worst level 1, ..., best level len(levels).
+
+    `levels` is the config order, best first.
+    """
+    keys = [lvl.key for lvl in levels]
+    return len(keys) - keys.index(level_key) if level_key in keys else 0
+
+
+def _ratings_section(report: ReportInput, config: AppConfig, palette: _Palette) -> list[Flowable]:
+    """Valoración global: one sectioned bar per aspect."""
+    aspect_style = ParagraphStyle("Aspect", fontName="Helvetica", fontSize=11, leading=13)
+    level_style = ParagraphStyle(
+        "LevelName", fontName="Helvetica-Bold", fontSize=10, leading=12, textColor=MUTED_TEXT
+    )
+    sections = len(config.levels)
+    rows: list[list[Any]] = []
+    for aspect in config.aspects:
+        level_key = report.ratings.get(aspect.key)
+        filled = filled_segments(level_key, config.levels) if level_key else 0
+        color = palette.for_level(level_key) if level_key else palette.brand
+        name = config.level(level_key).label if level_key else "—"
+        rows.append(
+            [
+                Paragraph(escape(aspect.label), aspect_style),
+                LevelBar(filled, sections, color, width=230),
+                Paragraph(escape(name), level_style),
+            ]
+        )
+    table = _plain_table(
+        rows,
+        [175, 230, CONTENT_WIDTH - 175 - 230],
+        [
+            ("LEFTPADDING", (2, 0), (2, -1), 14),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LINEBELOW", (0, 0), (-1, -2), 0.5, HAIRLINE),
+        ],
+    )
+    return _section(config.texts.labels.global_assessment, table, palette)
+
+
+def _improvements_section(
+    report: ReportInput, config: AppConfig, palette: _Palette
+) -> list[Flowable]:
+    """Aspectos a seguir mejorando: every area with its box, ticked ones filled, 3 per row."""
+    per_row = 3
+    column = CONTENT_WIDTH / per_row
+    items: list[Flowable | str] = [
+        CheckItem(a.label, a.key in report.improvements, palette.brand, width=column - 8)
+        for a in config.improvement_areas
+    ]
+    grid = [items[i : i + per_row] for i in range(0, len(items), per_row)]
+    grid[-1] += [""] * (per_row - len(grid[-1]))
+    table = _plain_table(
+        list(grid),
+        [column] * per_row,
+        [("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)],
+    )
+    return _section(config.texts.labels.improvement_areas, table, palette)
+
+
+def _comment_section(
+    report: ReportInput, config: AppConfig, palette: _Palette, size: float
+) -> list[Flowable]:
+    justified = ParagraphStyle(
+        "Justified",
+        fontName="Helvetica",
+        alignment=TA_JUSTIFY,
+        fontSize=size,
+        leading=size * 14 / COMMENT_SIZE,
+    )
+    # The contact sentence is boilerplate: smaller and quieter than the teacher's comment.
+    small = ParagraphStyle(
+        "Small", parent=justified, fontSize=9.5, leading=12, textColor=MUTED_TEXT
+    )
+    content: list[Flowable] = []
+    if report.comment.strip():
+        content += [Paragraph(_comment_markup(report.comment), justified), Spacer(1, 8)]
+    doubt = _doubt_text(config)
+    if doubt:
+        content.append(Paragraph(doubt.removeprefix("<br/>"), small))
+    return _section(config.texts.labels.comment, content or [Spacer(1, 1)], palette)
+
+
+def _render(report: ReportInput, config: AppConfig, comment_size: float) -> tuple[bytes, int]:
+    """The PDF and its number of pages."""
     palette = _Palette(config)
+    heading = config.heading(report.term)
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -252,24 +337,45 @@ def render_report(report: ReportInput, config: AppConfig) -> bytes:
         rightMargin=SIDE_MARGIN,
         topMargin=100,
         bottomMargin=70,
-        title=f"{config.texts.subtitle} - {report.student_name}",
+        title=f"{heading} - {report.student_name}",
         author=config.texts.title,
     )
 
     def decorate(canv: Canvas, _doc: BaseDocTemplate) -> None:
-        _draw_header(canv, config, palette)
+        _draw_header(canv, heading, palette)
         _draw_footer(canv, config, palette)
 
-    doc.build(_body(report, config, palette), onFirstPage=decorate, onLaterPages=decorate)
-    return buffer.getvalue()
+    doc.build(
+        _body(report, config, palette, comment_size), onFirstPage=decorate, onLaterPages=decorate
+    )
+    return buffer.getvalue(), doc.page
+
+
+def fits_on_one_page(report: ReportInput, config: AppConfig) -> bool:
+    """Whether the report fits on one page with the comment at its normal size."""
+    return _render(report, config, COMMENT_SIZE)[1] == 1
+
+
+def render_report(report: ReportInput, config: AppConfig) -> bytes:
+    """Always one page: if the comment does not fit at its normal size, it is set smaller."""
+    size = COMMENT_SIZE
+    data, pages = _render(report, config, size)
+    while pages > 1 and size > MIN_COMMENT_SIZE:
+        size -= COMMENT_SIZE_STEP
+        data, pages = _render(report, config, size)
+    return data
 
 
 # -- File naming / bundling ---------------------------------------------------
 
 
-def report_filename(student_name: str) -> str:
-    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", student_name).strip(" .")
-    return f"{cleaned or 'informe'}.pdf"
+def _clean(text: str) -> str:
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", text).strip(" .")
+
+
+def report_filename(student_name: str, term_text: str) -> str:
+    """'Ana López - primer trimestre.pdf' (term_text is the term's config file_label)."""
+    return f"{_clean(student_name) or 'informe'} - {_clean(term_text)}.pdf"
 
 
 def render_zip(reports: Iterable[ReportInput], config: AppConfig) -> bytes:
@@ -277,7 +383,7 @@ def render_zip(reports: Iterable[ReportInput], config: AppConfig) -> bytes:
     used: set[str] = set()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
         for report in reports:
-            name = report_filename(report.student_name)
+            name = report_filename(report.student_name, config.term(report.term).file_label)
             stem, n = name[:-4], 2
             while name.lower() in used:  # two students with the same name
                 name, n = f"{stem} ({n}).pdf", n + 1

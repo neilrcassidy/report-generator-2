@@ -1,14 +1,23 @@
 """Database access functions used by the web layer."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from sqlalchemy.orm import QueryableAttribute, selectinload
 from sqlmodel import Session, col, select
 
-from report_generator.db.models import ExamScore, MockExam, Student
-from report_generator.domain.scoring import ExamScores
+from report_generator.db.models import (
+    AspectRating,
+    CommentTemplate,
+    ImprovementMark,
+    ReportCard,
+    Student,
+)
+
+# Class lists are sorted by surname, then first name.
+_BY_NAME = (col(Student.last_name), col(Student.first_name), col(Student.id))
 
 
 def _rel(attr: object) -> QueryableAttribute[Any]:
@@ -17,19 +26,46 @@ def _rel(attr: object) -> QueryableAttribute[Any]:
 
 
 def _students_query():
+    cards = selectinload(_rel(Student.cards))
     return select(Student).options(
-        selectinload(_rel(Student.exams)).selectinload(_rel(MockExam.scores))
+        cards.selectinload(_rel(ReportCard.ratings)),
+        cards.selectinload(_rel(ReportCard.improvements)),
     )
 
 
+# -- Students -----------------------------------------------------------------
+
+
 def list_students(session: Session) -> Sequence[Student]:
-    return session.exec(_students_query().order_by(col(Student.name))).all()
+    return session.exec(_students_query().order_by(*_BY_NAME)).all()
 
 
 def get_students(session: Session, ids: Iterable[int]) -> Sequence[Student]:
-    """Students with the given ids (unknown ids are ignored), ordered by name."""
-    stmt = _students_query().where(col(Student.id).in_(set(ids))).order_by(col(Student.name))
+    """Students with the given ids (unknown ids are ignored), ordered by surname."""
+    stmt = _students_query().where(col(Student.id).in_(set(ids))).order_by(*_BY_NAME)
     return session.exec(stmt).all()
+
+
+def get_student(session: Session, student_id: int) -> Student | None:
+    return session.exec(_students_query().where(Student.id == student_id)).first()
+
+
+def create_student(session: Session, first_name: str, last_name: str) -> Student:
+    student = Student(first_name=first_name, last_name=last_name)
+    session.add(student)
+    session.flush()
+    return student
+
+
+def rename_student(session: Session, student: Student, first_name: str, last_name: str) -> None:
+    student.first_name = first_name
+    student.last_name = last_name
+    session.add(student)
+
+
+def delete_student(session: Session, student: Student) -> None:
+    session.delete(student)
+    session.commit()
 
 
 def delete_students(session: Session, ids: Iterable[int]) -> int:
@@ -40,55 +76,83 @@ def delete_students(session: Session, ids: Iterable[int]) -> int:
     return len(students)
 
 
-def get_student(session: Session, student_id: int) -> Student | None:
-    return session.exec(_students_query().where(Student.id == student_id)).first()
+# -- Report cards -------------------------------------------------------------
 
 
-def create_student(session: Session, name: str, certification: str) -> Student:
-    student = Student(name=name, certification=certification)
-    session.add(student)
-    session.commit()
-    session.refresh(student)
-    return student
+@dataclass(frozen=True)
+class CardData:
+    final_grade: float
+    ratings: Mapping[str, str]  # aspect key -> level key
+    comment: str | None  # None = standard comment
+    comment_level: str | None
+    improvements: frozenset[str] = frozenset()  # ticked "aspectos a seguir mejorando"
 
 
-def delete_student(session: Session, student: Student) -> None:
-    session.delete(student)
-    session.commit()
-
-
-def add_exam(
-    session: Session, student: Student, taken_on: date, scores: Mapping[str, float]
-) -> MockExam:
+def save_card(session: Session, student: Student, term: int, data: CardData) -> ReportCard:
+    """Create or update the student's card for a term (the caller commits)."""
     assert student.id is not None
-    exam = MockExam(student_id=student.id, taken_on=taken_on)
-    session.add(exam)
-    session.flush()
-    assert exam.id is not None
-    session.add_all(
-        ExamScore(exam_id=exam.id, skill=skill, score=score) for skill, score in scores.items()
-    )
-    session.commit()
-    session.refresh(exam)
-    return exam
+    card = student.card_for(term)
+    if card is None:
+        card = ReportCard(
+            student_id=student.id,
+            term=term,
+            final_grade=data.final_grade,
+        )
+        student.cards.append(card)
+    card.final_grade = data.final_grade
+    card.comment = data.comment
+    card.comment_level = data.comment_level
+    card.updated_at = datetime.now(UTC)
+    existing = {r.aspect: r for r in card.ratings}
+    for aspect, level in data.ratings.items():
+        if aspect in existing:
+            existing[aspect].level = level
+        else:
+            card.ratings.append(AspectRating(aspect=aspect, level=level))
+    for aspect, rating in existing.items():
+        if aspect not in data.ratings:
+            card.ratings.remove(rating)
+            session.delete(rating)
+    ticked = {m.area: m for m in card.improvements}
+    for area in data.improvements - ticked.keys():
+        card.improvements.append(ImprovementMark(area=area))
+    for area, mark in ticked.items():
+        if area not in data.improvements:
+            card.improvements.remove(mark)
+            session.delete(mark)
+    session.add(card)
+    return card
 
 
-def delete_exam(session: Session, student: Student, exam_id: int) -> bool:
-    exam = session.get(MockExam, exam_id)
-    if exam is None or exam.student_id != student.id:
+def delete_card(session: Session, student: Student, term: int) -> bool:
+    card = student.card_for(term)
+    if card is None:
         return False
-    session.delete(exam)
+    student.cards.remove(card)
+    session.delete(card)
     session.commit()
     return True
 
 
-def exams_newest_first(student: Student) -> list[MockExam]:
-    return sorted(student.exams, key=lambda e: (e.taken_on, e.id or 0), reverse=True)
+# -- Standard comments --------------------------------------------------------
 
 
-def to_exam_scores(student: Student) -> list[ExamScores]:
-    return [
-        ExamScores(taken_on=e.taken_on, scores={s.skill: s.score for s in e.scores})
-        # Newest first with a stable id tie-break, so same-day exams average deterministically.
-        for e in exams_newest_first(student)
-    ]
+def comment_overrides(session: Session) -> dict[str, str]:
+    """Edited standard comments by level key (levels missing here use config defaults)."""
+    return {t.level: t.text for t in session.exec(select(CommentTemplate)).all()}
+
+
+def save_comment_templates(session: Session, texts: Mapping[str, str | None]) -> None:
+    """Store each level's text; None removes the override (back to the config default)."""
+    for level, text in texts.items():
+        row = session.get(CommentTemplate, level)
+        if text is None:
+            if row is not None:
+                session.delete(row)
+        elif row is None:
+            session.add(CommentTemplate(level=level, text=text))
+        else:
+            row.text = text
+            row.updated_at = datetime.now(UTC)
+            session.add(row)
+    session.commit()

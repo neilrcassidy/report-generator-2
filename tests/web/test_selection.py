@@ -1,70 +1,55 @@
-"""Students list: selection downloads, bulk delete, search/filter and notices."""
+"""Students list: selection downloads per term, bulk delete, search/filter and notices."""
 
 import io
-import json
+import re
 import zipfile
 
+from cards import HTMX, create_student, save_card
 from fastapi.testclient import TestClient
 
-HTMX = {"HX-Request": "true"}
 
-
-def create_student(client: TestClient, name: str, cert: str = "B1") -> int:
-    response = client.post(
-        "/students", data={"name": name, "certification": cert}, follow_redirects=False
-    )
-    assert response.status_code == 303
-    return int(response.headers["location"].split("?")[0].rsplit("/", 1)[1])
-
-
-def add_exam(client: TestClient, student_id: int, headers: dict[str, str] | None = None):
-    data = {
-        "taken_on": "2026-01-10",
-        "score:READING": "85",
-        "score:WRITING": "90",
-        "score:LISTENING": "80",
-    }
-    return client.post(f"/students/{student_id}/exams", data=data, headers=headers or {})
+def row_ids(html: str) -> list[int]:
+    return [int(i) for i in re.findall(r'name="ids" value="(\d+)"', html)]
 
 
 def test_download_one_selected_gives_pdf(client: TestClient) -> None:
     ana = create_student(client, "Ana López")
-    add_exam(client, ana)
-    response = client.get("/reports/download", params={"ids": [ana]})
+    response = client.get("/reports/download", params={"term": 1, "ids": [ana]})
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/pdf"
-    assert "Ana%20L%C3%B3pez.pdf" in response.headers["content-disposition"]
+    assert (
+        "Ana%20L%C3%B3pez%20-%20primer%20trimestre.pdf" in response.headers["content-disposition"]
+    )
 
 
-def test_download_several_selected_gives_zip_without_students_lacking_exams(
-    client: TestClient,
-) -> None:
-    ana, luis, eva = (create_student(client, n) for n in ("Ana", "Luis", "Eva"))
-    add_exam(client, ana)
-    add_exam(client, luis)  # Eva has no exams
-    response = client.get("/reports/download", params={"ids": [ana, luis, eva, 999]})
+def test_download_several_gives_zip_skipping_students_without_card(client: TestClient) -> None:
+    ana = create_student(client, "Ana", term=2)
+    luis = create_student(client, "Luis", term=2)
+    eva = create_student(client, "Eva", term=1)  # no card in term 2
+    response = client.get("/reports/download", params={"term": 2, "ids": [ana, luis, eva, 999]})
     assert response.status_code == 200
     assert response.headers["content-type"] == "application/zip"
+    assert "informes%20-%20segundo%20trimestre%20-%20" in response.headers["content-disposition"]
     with zipfile.ZipFile(io.BytesIO(response.content)) as zf:
-        assert sorted(zf.namelist()) == ["Ana.pdf", "Luis.pdf"]
+        assert sorted(zf.namelist()) == [
+            "Ana Prueba - segundo trimestre.pdf",
+            "Luis Prueba - segundo trimestre.pdf",
+        ]
 
 
-def test_download_with_one_reportable_student_gives_pdf(client: TestClient) -> None:
-    ana, eva = create_student(client, "Ana"), create_student(client, "Eva")
-    add_exam(client, ana)
-    response = client.get("/reports/download", params={"ids": [ana, eva]})
-    assert response.headers["content-type"] == "application/pdf"
+def test_download_uses_the_requested_term(client: TestClient) -> None:
+    ana = create_student(client, "Ana", term=1)
+    assert client.get("/reports/download", params={"term": 1, "ids": [ana]}).status_code == 200
+    assert client.get("/reports/download", params={"term": 3, "ids": [ana]}).status_code == 409
 
 
 def test_download_nothing_reportable_is_409(client: TestClient) -> None:
-    eva = create_student(client, "Eva")
+    create_student(client, "Eva")
     assert client.get("/reports/download").status_code == 409
-    assert client.get("/reports/download", params={"ids": [eva]}).status_code == 409
 
 
 def test_bulk_delete_removes_only_selected(client: TestClient) -> None:
     ana, luis, eva = (create_student(client, n) for n in ("Ana", "Luis", "Eva"))
-    add_exam(client, ana)
     response = client.post("/students/delete", data={"ids": [ana, eva]}, follow_redirects=False)
     assert response.status_code == 303
     assert response.headers["location"] == "/students?notice=students_deleted&n=2"
@@ -81,17 +66,17 @@ def test_bulk_delete_with_nothing_selected_deletes_nothing(client: TestClient) -
 
 
 def test_list_renders_selection_controls(client: TestClient) -> None:
-    ana = create_student(client, "Ana")
-    add_exam(client, ana)
-    create_student(client, "Eva")
-    html = client.get("/students").text
+    create_student(client, "Ana", term=1)
+    create_student(client, "Eva", term=2)
+    html = client.get("/students?term=1").text
     assert "data-select-all" in html
     assert html.count('name="ids"') == 2
     assert 'data-has-result="true"' in html
     assert 'data-has-result="false"' in html
+    assert '<input type="hidden" name="term" value="1">' in html
     assert 'formaction="/reports/download"' in html
     assert 'formaction="/students/delete"' in html
-    assert 'data-label-many="Descargar {n} informes (ZIP)"' in html
+    assert 'data-label-many="Descargar {n} boletines (ZIP)"' in html
     assert 'src="/assets/logo.png"' in html
 
 
@@ -103,12 +88,14 @@ def test_search_ignores_accents_and_case(client: TestClient) -> None:
     assert "Luis Martín" not in html
 
 
-def test_certification_filter(client: TestClient) -> None:
-    create_student(client, "Ana", "B1")
-    create_student(client, "Bea", "C1")
-    html = client.get("/students", params={"cert": "C1"}).text
-    assert "Bea" in html
-    assert ">Ana<" not in html
+def test_status_filter(client: TestClient) -> None:
+    ana = create_student(client, "Ana", term=1)
+    bea = create_student(client, "Bea", term=1)
+    save_card(client, bea, 2, name="Bea")
+    with_card = client.get("/students", params={"term": 2, "status": "with"}).text
+    without_card = client.get("/students", params={"term": 2, "status": "without"}).text
+    assert row_ids(with_card) == [bea]
+    assert row_ids(without_card) == [ana]
 
 
 def test_htmx_search_returns_rows_partial_and_no_match_state(client: TestClient) -> None:
@@ -118,35 +105,29 @@ def test_htmx_search_returns_rows_partial_and_no_match_state(client: TestClient)
     assert "Sin resultados" in partial
 
 
-def test_list_is_sorted_ignoring_accents(client: TestClient) -> None:
-    for name in ("Zoe", "Álvaro", "bruno"):
+def test_list_is_sorted_by_surname_ignoring_accents(client: TestClient) -> None:
+    for name in ("Ana Zapata", "Zoe Álvarez", "Luis bermúdez"):
         create_student(client, name)
     html = client.get("/students").text
-    assert html.index("Álvaro") < html.index("bruno") < html.index("Zoe")
+    assert html.index("Zoe Álvarez") < html.index("Luis bermúdez") < html.index("Ana Zapata")
 
 
-def test_redirect_notices(client: TestClient) -> None:
-    response = client.post(
-        "/students", data={"name": "Ana", "certification": "B1"}, follow_redirects=False
-    )
-    assert response.headers["location"].endswith("?notice=student_created")
-    student_id = response.headers["location"].split("?")[0].rsplit("/", 1)[1]
-    response = client.post(f"/students/{student_id}/delete", follow_redirects=False)
-    assert response.headers["location"] == "/students?notice=student_deleted"
-
-
-def test_htmx_exam_changes_trigger_notice(client: TestClient) -> None:
-    ana = create_student(client, "Ana")
-    response = add_exam(client, ana, HTMX)
-    assert json.loads(response.headers["HX-Trigger"]) == {"notice": {"code": "exam_added"}}
-    exam_id = response.text.split(f'action="/students/{ana}/exams/')[1].split("/")[0]
-    response = client.post(f"/students/{ana}/exams/{exam_id}/delete", headers=HTMX)
-    assert json.loads(response.headers["HX-Trigger"]) == {"notice": {"code": "exam_deleted"}}
+def test_search_matches_first_and_last_name_in_any_order(client: TestClient) -> None:
+    ana = create_student(client, "Ana López García")
+    create_student(client, "Luis Martín")
+    for query in ("ana lopez", "LÓPEZ ANA", "garcia", "Ana"):
+        assert row_ids(client.get("/students", params={"q": query}).text) == [ana], query
 
 
 def test_notice_texts_live_in_template(client: TestClient) -> None:
     html = client.get("/students").text
-    for code in ("student_created", "students_deleted", "exam_added", "exam_deleted"):
+    for code in (
+        "student_created",
+        "students_deleted",
+        "card_saved",
+        "card_deleted",
+        "comments_saved",
+    ):
         assert f'data-code="{code}"' in html
 
 

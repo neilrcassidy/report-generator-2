@@ -1,0 +1,129 @@
+{#- The report card form inside an open table row (students/_rows.html).
+    Expects: action, term, state (ListState), values, errors, comment (CommentBlock),
+    open_student (None for a new student) and card (CardView or None). -#}
+{% from "_macros.html" import error, icon %}
+{%- set preview_attrs = 'hx-get="/comment-preview" hx-trigger="input changed delay:300ms" hx-include="closest form" hx-target="#comment-block" hx-swap="outerHTML"' -%}
+{%- set rows_attrs = 'hx-target="#student-rows" hx-include="[data-select-row]"' -%}
+{%- set is_new = open_student is none -%}
+<form id="card-form" class="row-panel" method="post" action="{{ action }}" novalidate
+      hx-post="{{ action }}" {{ rows_attrs | safe }}
+      data-row-form data-confirm-discard="¿Descartar los cambios sin guardar?" data-confirm-discard-label="Descartar">
+  <input type="hidden" name="term" value="{{ term }}">
+  <input type="hidden" name="q" value="{{ state.q }}">
+  <input type="hidden" name="status" value="{{ state.status }}">
+  <input type="hidden" name="sort" value="{{ state.sort }}">
+  <input type="hidden" name="comment_level" value="{{ values.get('comment_level', '') }}">
+
+  <div class="panel-grid">
+    <div class="panel-col">
+      <section class="panel-section">
+        <h3 class="panel-title">Datos del alumno</h3>
+        <div class="panel-fields">
+          <div class="field">
+            <label for="first_name">Nombre</label>
+            <input id="first_name" name="first_name" value="{{ values.get('first_name', '') }}" required maxlength="100"
+                   autocomplete="off" {% if is_new %}autofocus{% endif %} {{ preview_attrs | safe }}
+                   {% if errors.first_name %}aria-invalid="true" aria-describedby="first_name-error"{% endif %}>
+            {{ error(errors, 'first_name') }}
+          </div>
+          <div class="field">
+            <label for="last_name">Apellidos</label>
+            <input id="last_name" name="last_name" value="{{ values.get('last_name', '') }}" required maxlength="100"
+                   autocomplete="off" {{ preview_attrs | safe }}
+                   {% if errors.last_name %}aria-invalid="true" aria-describedby="last_name-error"{% endif %}>
+            {{ error(errors, 'last_name') }}
+          </div>
+          <div class="field">
+            <label for="final_grade">Calificación final</label>
+            <div class="input-suffix">
+              <input type="number" id="final_grade" name="final_grade" value="{{ values.get('final_grade', '') }}"
+                     min="0" max="100" step="0.1" required inputmode="decimal" {{ preview_attrs | safe }}
+                     {% if not is_new and not card %}autofocus{% endif %}
+                     {% if errors.final_grade %}aria-invalid="true" aria-describedby="final_grade-error"{% endif %}>
+              <span aria-hidden="true">%</span>
+            </div>
+            {{ error(errors, 'final_grade') }}
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-section">
+        <h3 class="panel-title">Valoración global</h3>
+        <div class="ratings">
+          {% for aspect in config.aspects %}
+          {% set field = 'rating:' ~ aspect.key %}
+          <fieldset class="rating" {% if errors.get(field) %}aria-invalid="true" aria-describedby="rating-{{ aspect.key }}-error"{% endif %}>
+            <legend>{{ aspect.label }}</legend>
+            <div class="segmented">
+              {% for level in config.levels %}
+              <label class="segment" style="--level: {{ config.level_color(level.key) }}">
+                <input type="radio" name="{{ field }}" value="{{ level.key }}" required
+                       {% if values.get(field) == level.key %}checked{% endif %}>
+                <span>{{ level.label }}</span>
+              </label>
+              {% endfor %}
+            </div>
+            {{ error(errors, field) }}
+          </fieldset>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+
+    <div class="panel-col">
+      <section class="panel-section">
+        <h3 class="panel-title" id="improve-title">Aspectos a seguir mejorando</h3>
+        {%- set ticked = values.get('improve') or [] %}
+        <div class="check-grid" role="group" aria-labelledby="improve-title"
+             {% if errors.improve %}aria-invalid="true" aria-describedby="improve-error"{% endif %}>
+          {% for area in config.improvement_areas %}
+          <label class="check-chip">
+            <input type="checkbox" name="improve" value="{{ area.key }}" {% if area.key in ticked %}checked{% endif %}>
+            <span class="check-box" aria-hidden="true">{{ icon('check') }}</span>
+            <span>{{ area.label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+        {{ error(errors, 'improve') }}
+      </section>
+
+      <section class="panel-section">
+        <h3 class="panel-title">Comentario</h3>
+        {% include "students/_comment.html" %}
+      </section>
+    </div>
+  </div>
+
+  <div class="panel-footer">
+    {% if not is_new %}
+    <div class="footer-left">
+      {% set delete_student_url = "/students/" ~ open_student.id ~ "/delete?term=" ~ term %}
+      <button type="submit" class="button button-ghost danger-text" formaction="{{ delete_student_url }}" formnovalidate
+              hx-post="{{ delete_student_url }}" {{ rows_attrs | safe }}
+              hx-confirm="¿Eliminar a {{ open_student.full_name }} y todos sus boletines? Esta acción no se puede deshacer.">
+        {{ icon('trash-2') }}<span>Eliminar alumno</span></button>
+      {% if card %}
+      {% set delete_card_url = "/students/" ~ open_student.id ~ "/terms/" ~ term ~ "/delete" %}
+      <button type="submit" class="button button-ghost danger-text" formaction="{{ delete_card_url }}" formnovalidate
+              hx-post="{{ delete_card_url }}" {{ rows_attrs | safe }}
+              hx-confirm="¿Eliminar el boletín del {{ config.term(term).label }} de {{ open_student.full_name }}?">
+        {{ icon('trash-2') }}<span>Eliminar boletín</span></button>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if card %}
+    <a class="button button-secondary" href="/students/{{ open_student.id }}/terms/{{ term }}/report.pdf?inline=true"
+       target="_blank" rel="noopener" title="Usa los datos guardados: guarda antes los cambios.">
+      {{ icon('eye') }}<span>Vista previa PDF</span></a>
+    {% endif %}
+    {% set close_url = state.url() %}
+    <a class="button button-ghost" href="{{ close_url }}" hx-get="{{ close_url }}" hx-push-url="{{ close_url }}" {{ rows_attrs | safe }}>Cancelar</a>
+    {% if is_new %}
+    <button type="submit" name="then" value="new" class="button button-secondary">Guardar y añadir otro</button>
+    <button type="submit" class="button">{{ icon('save') }}<span>Guardar alumno</span></button>
+    {% else %}
+    <button type="submit" name="then" value="next" class="button button-secondary">Guardar y siguiente</button>
+    <button type="submit" class="button">{{ icon('save') }}<span>{{ 'Guardar' if card else 'Crear boletín' }}</span></button>
+    {% endif %}
+  </div>
+</form>

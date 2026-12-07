@@ -4,93 +4,101 @@ Errors are returned as {field_name: error_code}. Templates turn codes into
 (Spanish) messages, so no user-facing text lives in Python.
 """
 
-from collections.abc import Callable, Mapping, Sequence
-from datetime import date
-from typing import Annotated, Any
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
 
-from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from report_generator.config import AppConfig
 
 FormErrors = dict[str, str]
-Loc = tuple[int | str, ...]
 
-_ERROR_CODES = {
-    "missing": "required",
-    "string_too_short": "required",
-    "string_too_long": "too_long",
-    "greater_than_equal": "out_of_range",
-    "less_than_equal": "out_of_range",
-}
+NAME_MAX_LENGTH = 100  # each of first name / last name
+IMPROVE_FIELD = "improve"  # multi-value checkbox field
 
 
-class StudentForm(BaseModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-    certification: str
+def clean_comment(text: str) -> str:
+    """Browsers submit line breaks as CRLF; count and store them as one character."""
+    return text.replace("\r\n", "\n").strip()
 
 
-class ExamForm(BaseModel):
-    taken_on: date
-    scores: dict[str, Annotated[float, Field(ge=0, le=100)]]
+def comment_error(text: str, config: AppConfig) -> str | None:
+    return "comment_too_long" if len(text) > config.comment_max_length else None
 
 
-def score_field(skill: str) -> str:
-    return f"score:{skill}"
+def rating_field(aspect: str) -> str:
+    return f"rating:{aspect}"
 
 
-def _blank(value: Any) -> bool:
-    return value is None or (isinstance(value, str) and not value.strip())
+def _text(data: Mapping[str, Any], field: str) -> str:
+    value = data.get(field)
+    return value.strip() if isinstance(value, str) else ""
 
 
-def _top_field(loc: Loc) -> str:
-    return str(loc[0]) if loc else ""
+def _parse_name_field(data: Mapping[str, Any], field: str, errors: FormErrors) -> str:
+    value = " ".join(_text(data, field).split())  # collapse inner whitespace
+    if not value:
+        errors[field] = "required"
+    elif len(value) > NAME_MAX_LENGTH:
+        errors[field] = "too_long"
+    return value
 
 
-def _collect(exc: ValidationError, field_for_loc: Callable[[Loc], str]) -> FormErrors:
-    errors: FormErrors = {}
-    for err in exc.errors():
-        field = field_for_loc(err["loc"])
-        errors.setdefault(field, _ERROR_CODES.get(err["type"], "invalid"))
-    return errors
+def parse_names(data: Mapping[str, Any], errors: FormErrors) -> tuple[str, str]:
+    """(first_name, last_name), both required."""
+    return (
+        _parse_name_field(data, "first_name", errors),
+        _parse_name_field(data, "last_name", errors),
+    )
 
 
-def parse_student_form(
-    data: Mapping[str, Any], certifications: Sequence[str]
-) -> tuple[StudentForm | None, FormErrors]:
-    errors: FormErrors = {}
+def parse_grade(data: Mapping[str, Any], field: str, errors: FormErrors) -> float:
+    raw = _text(data, field).replace(",", ".")  # accept "7,5"-style decimals too
+    if not raw:
+        errors[field] = "required"
+        return 0.0
     try:
-        form = StudentForm.model_validate(
-            {"name": data.get("name", ""), "certification": data.get("certification", "")}
-        )
-    except ValidationError as exc:
-        return None, _collect(exc, _top_field)
-    if form.certification not in certifications:
-        errors["certification"] = "required" if not form.certification else "invalid"
-        return None, errors
-    return form, errors
+        value = float(raw)
+    except ValueError:
+        errors[field] = "invalid"
+        return 0.0
+    if not 0 <= value <= 100:
+        errors[field] = "out_of_range"
+    return value
 
 
-def parse_exam_form(
-    data: Mapping[str, Any], skills: Sequence[str]
-) -> tuple[ExamForm | None, FormErrors]:
+@dataclass(frozen=True)
+class CardForm:
+    final_grade: float
+    ratings: dict[str, str]
+    custom_comment: str | None  # None = use the standard comment
+    improvements: frozenset[str]
+
+
+def parse_card_form(
+    data: Mapping[str, Any], config: AppConfig, improvements: Iterable[str] = ()
+) -> tuple[CardForm | None, FormErrors]:
+    """`improvements` are the ticked values of the multi-value "improve" field."""
     errors: FormErrors = {}
-    raw_date = data.get("taken_on")
-    if _blank(raw_date):
-        errors["taken_on"] = "required"
-    raw_scores: dict[str, Any] = {}
-    for skill in skills:
-        value = data.get(score_field(skill))
-        if _blank(value):
-            errors[score_field(skill)] = "required"
+    final_grade = parse_grade(data, "final_grade", errors)
+
+    level_keys = {lvl.key for lvl in config.levels}
+    ratings: dict[str, str] = {}
+    for aspect in config.aspects:
+        level = _text(data, rating_field(aspect.key))
+        if level not in level_keys:
+            errors[rating_field(aspect.key)] = "choose"
         else:
-            raw_scores[skill] = value
+            ratings[aspect.key] = level
+
+    comment = clean_comment(_text(data, "comment"))
+    custom = comment if data.get("comment_mode") == "custom" and comment else None
+    if custom is not None and (code := comment_error(custom, config)):
+        errors["comment"] = code
+
+    ticked = frozenset(improvements)
+    if ticked - {a.key for a in config.improvement_areas}:
+        errors[IMPROVE_FIELD] = "invalid"
+
     if errors:
         return None, errors
-
-    def field_for(loc: Loc) -> str:
-        if len(loc) >= 2 and loc[0] == "scores":
-            return score_field(str(loc[1]))
-        return _top_field(loc)
-
-    try:
-        return ExamForm.model_validate({"taken_on": raw_date, "scores": raw_scores}), {}
-    except ValidationError as exc:
-        return None, _collect(exc, field_for)
+    return CardForm(final_grade, ratings, custom, ticked), errors

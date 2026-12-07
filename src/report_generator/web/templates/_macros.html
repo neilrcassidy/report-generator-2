@@ -12,6 +12,7 @@
       {%- if code == 'required' -%}Este campo es obligatorio.
       {%- elif code == 'out_of_range' -%}Introduce un valor entre 0 y 100.
       {%- elif code == 'too_long' -%}El texto es demasiado largo.
+      {%- elif code == 'choose' -%}Elige una valoración.
       {%- else -%}Valor no válido.
       {%- endif -%}
       </span>
@@ -19,31 +20,22 @@
   {%- endif -%}
 {%- endmacro %}
 
-{# Status text from config; may contain ReportLab <br/> markup, which is fine in HTML. #}
-{% macro status(config, tier) -%}
-  {%- if tier == 'pass' -%}{{ config.texts.status_pass | safe }}
-  {%- elif tier == 'average' -%}{{ config.texts.status_average | safe }}
-  {%- else -%}{{ config.texts.status_fail | safe }}
-  {%- endif -%}
+{# Character limit hint for a comment textarea; counter.js turns it into a live count.
+   Without JS it just states the limit. #}
+{% macro char_counter(target_id, max_length) -%}
+  <p class="hint char-counter" data-counter-for="{{ target_id }}"
+     data-label-count="{n} / {{ max_length }} caracteres"
+     data-label-over="{n} / {{ max_length }} caracteres: demasiado largo">Máximo {{ max_length }} caracteres.</p>
 {%- endmacro %}
 
-{% macro tier_pill(config, tier) -%}
-  <span class="pill pill-{{ tier }}">
-    {{- icon('check' if tier == 'pass' else 'circle-alert') -}}
-    <span>{{ status(config, tier) | replace('<br/>', ' ') | safe }}</span>
-  </span>
+{# A level (Excelente, Muy bien…) as a coloured pill; the colour comes from config. #}
+{% macro level_pill(config, level) -%}
+  <span class="pill" style="--level: {{ config.level_color(level.key) }}">{{ level.label }}</span>
 {%- endmacro %}
 
-{% macro avatar(name) -%}
-  {%- set parts = name.split() -%}
-  <span class="avatar" aria-hidden="true">
-    {{- (parts[0][0] ~ (parts[-1][0] if parts | length > 1 else '')) | upper -}}
-  </span>
-{%- endmacro %}
-
-{% macro meter(value, tier) -%}
+{% macro meter(config, value, level) -%}
   <span class="meter">
-    <span class="meter-track"><span class="meter-fill fill-{{ tier }}" style="width: {{ value }}%"></span></span>
+    <span class="meter-track"><span class="meter-fill" style="width: {{ value }}%; background: {{ config.level_color(level.key) }}"></span></span>
     <span class="meter-value">{{ value }} %</span>
   </span>
 {%- endmacro %}

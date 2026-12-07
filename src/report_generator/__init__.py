@@ -1,1 +1,1 @@
-"""Mock exam report card generator."""
+"""Term report card generator."""

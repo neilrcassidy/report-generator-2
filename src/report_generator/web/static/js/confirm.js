@@ -6,10 +6,14 @@
   const dialog = document.getElementById("confirm-dialog");
   if (!dialog || typeof dialog.showModal !== "function") return; // fall back to no confirmation UI
   const message = dialog.querySelector("[data-message]");
+  const confirmLabel = dialog.querySelector("[data-confirm-label]");
+  const defaultLabel = confirmLabel?.textContent ?? "";
 
-  function ask(text) {
+  // `label` replaces the confirm button's text (e.g. "Descartar"); it comes from a data-* attribute.
+  function ask(text, label) {
     return new Promise((resolve) => {
       message.textContent = text;
+      if (confirmLabel) confirmLabel.textContent = label || defaultLabel;
       dialog.returnValue = "";
       dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
       dialog.showModal();
@@ -34,6 +38,8 @@
       delete form.dataset.confirmed;
     });
   });
+
+  window.appConfirm = ask; // used by rows.js ("discard unsaved changes?")
 
   document.addEventListener("htmx:confirm", (event) => {
     const question = event.detail.question;

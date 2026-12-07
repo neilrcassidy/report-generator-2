@@ -1,46 +1,88 @@
-{% from "_macros.html" import icon, tier_pill, avatar, meter %}
-{% if rows %}
+{#- The students table. Each student is one <tbody>: the summary row, plus the card form
+    below it when that row is open (`open`: a student id, 'new' or none). Opening, closing
+    and saving re-render this partial into #student-rows (static/js/rows.js). -#}
+{% from "_macros.html" import icon, level_pill, meter %}
+{%- set rows_attrs = 'hx-target="#student-rows" hx-include="[data-select-row]"' -%}
+{%- macro toggle(url, is_open, name) -%}
+  <a class="icon-button row-toggle" href="{{ url }}" hx-get="{{ url }}" hx-push-url="{{ url }}" {{ rows_attrs | safe }}
+     data-toggle aria-expanded="{{ 'true' if is_open else 'false' }}"
+     aria-label="{{ ('Cerrar ' if is_open else 'Abrir ') ~ name }}">{{ icon('chevron-down') }}</a>
+{%- endmacro %}
+{#- A sortable column header. `first` is the order of the first click ("-" = descending);
+    clicking the active column reverses it. The open row stays open. -#}
+{%- macro sort_header(label, key, first, cls='') -%}
+  {%- set current = state.sort or 'last' -%}
+  {%- set active = current.lstrip('-') == key -%}
+  {%- set desc = current.startswith('-') -%}
+  {%- set next = (key if desc else '-' ~ key) if active else first -%}
+  {%- set url = state.with_sort('' if next == 'last' else next).url(open) -%}
+  <th class="{{ cls }}" {% if active %}aria-sort="{{ 'descending' if desc else 'ascending' }}"{% endif %}>
+    <a class="sort-link {{ 'is-active' if active }}" href="{{ url }}" hx-get="{{ url }}" hx-push-url="{{ url }}" {{ rows_attrs | safe }}
+       title="Ordenar por {{ label | lower }}">
+      <span>{{ label }}</span>{{ icon(('arrow-down' if desc else 'arrow-up') if active else 'arrow-up-down', 'sort-icon') }}</a>
+  </th>
+{%- endmacro %}
+{% if rows or open == 'new' %}
 <div class="table-scroll">
 <table class="table students-table">
   <thead>
     <tr>
-      <th class="col-check"><input type="checkbox" data-select-all aria-label="Seleccionar todos los alumnos visibles"></th>
-      <th>Alumno/a</th>
-      <th>Certificación</th>
-      <th class="num">Exámenes</th>
-      <th>Total</th>
-      <th>Estado</th>
-      <th class="col-actions"><span class="visually-hidden">Informe</span></th>
+      <th class="col-check"><input type="checkbox" form="selection" data-select-all aria-label="Seleccionar todos los alumnos visibles"></th>
+      {{ sort_header('Nombre', 'first', 'first', 'col-first') }}
+      {{ sort_header('Apellidos', 'last', 'last', 'col-last') }}
+      {{ sort_header('Calificación final', 'grade', '-grade', 'col-grade') }}
+      {{ sort_header('Valoración', 'level', '-level', 'col-level') }}
+      <th class="col-actions"><span class="visually-hidden">Boletín</span></th>
+      <th class="col-toggle"><span class="visually-hidden">Abrir</span></th>
     </tr>
   </thead>
-  <tbody>
-    {% for student, result in rows %}
-    <tr>
-      <td class="col-check">
-        <input type="checkbox" name="ids" value="{{ student.id }}" data-select-row
-               data-has-result="{{ 'true' if result else 'false' }}"
-               aria-label="Seleccionar a {{ student.name }}">
-      </td>
-      <td>
-        <a class="student-link" href="/students/{{ student.id }}">{{ avatar(student.name) }}<span>{{ student.name }}</span></a>
-      </td>
-      <td><span class="badge">{{ student.certification }}</span></td>
-      <td class="num">{{ student.exams | length }}</td>
-      <td>{% if result %}{{ meter(result.overall, result.tier) }}{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{% if result %}{{ tier_pill(config, result.tier) }}{% else %}<span class="muted">Sin exámenes</span>{% endif %}</td>
-      <td class="col-actions">
-        {% if result %}
-        <a class="icon-button" href="/students/{{ student.id }}/report.pdf" download
-           title="Descargar PDF" aria-label="Descargar PDF de {{ student.name }}">{{ icon('file-down') }}</a>
-        {% endif %}
-      </td>
+
+  {% if open == 'new' %}
+  <tbody class="student is-open is-new" id="student-new">
+    <tr class="summary-row" data-row-toggle>
+      <td class="col-check"></td>
+      <td colspan="5"><span class="student-name new-label">{{ icon('plus') }}<span>Nuevo alumno</span></span></td>
+      <td class="col-toggle">{{ toggle(state.url(), true, 'el nuevo alumno') }}</td>
     </tr>
-    {% endfor %}
+    <tr class="edit-row"><td colspan="7"><div class="edit-slide"><div>{% include "students/_card_form.html" %}</div></div></td></tr>
   </tbody>
+  {% endif %}
+
+  {% for student, card in rows %}
+  {% set is_open = open == student.id %}
+  <tbody class="student {{ 'is-open' if is_open }} {{ 'is-saved' if saved == student.id }}" id="student-{{ student.id }}">
+    <tr class="summary-row" data-row-toggle>
+      <td class="col-check">
+        <input type="checkbox" form="selection" name="ids" value="{{ student.id }}" data-select-row
+               data-has-result="{{ 'true' if card else 'false' }}"
+               {% if student.id in state.selected %}checked{% endif %}
+               aria-label="Seleccionar a {{ student.full_name }}">
+      </td>
+      <td class="col-first"><span class="student-name">{{ student.first_name }}</span></td>
+      <td class="col-last">{{ student.last_name }}</td>
+      {% if card %}
+      <td>{{ meter(config, card.final_grade, card.final_level) }}</td>
+      <td class="col-level">{{ level_pill(config, card.final_level) }}</td>
+      <td class="col-actions">
+        <a class="icon-button" href="/students/{{ student.id }}/terms/{{ term }}/report.pdf" download
+           title="Descargar PDF" aria-label="Descargar boletín de {{ student.full_name }}">{{ icon('file-down') }}</a>
+      </td>
+      {% else %}
+      <td colspan="2"><span class="muted">Sin boletín este trimestre</span></td>
+      <td class="col-actions"></td>
+      {% endif %}
+      <td class="col-toggle">{{ toggle(state.url(None if is_open else student.id), is_open, 'el boletín de ' ~ student.full_name) }}</td>
+    </tr>
+    {% if is_open %}
+    <tr class="edit-row"><td colspan="7"><div class="edit-slide"><div>{% include "students/_card_form.html" %}</div></div></td></tr>
+    {% endif %}
+  </tbody>
+  {% endfor %}
 </table>
 </div>
-{% else %}
-<div class="empty-state">
+{% endif %}
+{% if not rows and has_students %}
+<div class="empty-state {{ 'compact' if open == 'new' }}">
   {{ icon('search', 'empty-icon') }}
   <h2>Sin resultados</h2>
   <p class="muted">Ningún alumno coincide con la búsqueda o el filtro.</p>

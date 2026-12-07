@@ -1,0 +1,53 @@
+{#- The comment block of a card form; re-rendered by GET /comment-preview (HTMX) when the
+    final grade or name changes, or when switching between standard and custom. -#}
+{% from "_macros.html" import icon, level_pill, char_counter %}
+{%- set swap = 'hx-get="/comment-preview" hx-include="closest form" hx-target="#comment-block" hx-swap="outerHTML"' -%}
+<div id="comment-block" class="comment-block">
+  <input type="hidden" name="comment_mode" value="{{ comment.mode }}">
+  {% set comment_error = errors.get('comment') if errors else None %}
+  {% if comment_error %}
+  <p class="field-error" id="comment-error">{{ icon('circle-alert') }}<span>
+    {%- if comment_error == 'comment_too_long' -%}
+      El comentario no puede superar los {{ config.comment_max_length }} caracteres.
+    {%- elif comment_error == 'page_overflow' -%}
+      El boletín no cabe en una página. Acorta el comentario{% if comment.mode == 'custom' %} o quita saltos de línea{% else %} (personalízalo) o el comentario estándar en <a href="/settings/comments">Comentarios</a>{% endif %}.
+    {%- else -%}Valor no válido.{%- endif -%}
+  </span></p>
+  {% endif %}
+  {% if comment.level %}
+  <p class="band-line">
+    <span class="muted">Franja de la calificación final:</span> {{ level_pill(config, comment.level) }}
+  </p>
+  {% endif %}
+
+  {% if comment.mode == 'standard' %}
+    {% if comment.standard %}
+    <blockquote class="comment-preview">{{ comment.standard }}</blockquote>
+    <p class="hint">Comentario estándar de esta franja. Cambia solo al cambiar la calificación final;
+      los textos se editan en <a href="/settings/comments">Comentarios</a>.</p>
+    {% else %}
+    <p class="muted comment-empty">Introduce la calificación final para ver el comentario que llevará el boletín.</p>
+    {% endif %}
+    <div class="comment-actions">
+      <button type="button" class="button button-secondary" {{ swap | safe }} hx-vals='{"set_mode": "custom"}'>
+        {{ icon('pencil') }}<span>Personalizar comentario</span>
+      </button>
+    </div>
+  {% else %}
+    {% if comment.stale %}
+    <p class="notice-warning">{{ icon('triangle-alert') }}
+      <span>Este comentario se escribió para la franja «{{ comment.written_for.label }}», pero la calificación final
+      ahora corresponde a «{{ comment.level.label }}». Revísalo o vuelve al comentario estándar.</span></p>
+    {% endif %}
+    <label for="comment" class="visually-hidden">Comentario personalizado</label>
+    <textarea id="comment" name="comment" rows="6" maxlength="{{ config.comment_max_length }}" data-counter
+              {% if comment_error %}aria-invalid="true" aria-describedby="comment-error"{% endif %}>{{ comment.custom_text }}</textarea>
+    {{ char_counter('comment', config.comment_max_length) }}
+    <p class="hint">Comentario personalizado para este alumno. Si lo dejas vacío se usa el comentario estándar.</p>
+    <div class="comment-actions">
+      <button type="button" class="button button-ghost" {{ swap | safe }} hx-vals='{"set_mode": "standard"}'>
+        {{ icon('rotate-ccw') }}<span>Volver al comentario estándar</span>
+      </button>
+    </div>
+  {% endif %}
+</div>

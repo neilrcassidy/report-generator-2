@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, level_pill, char_counter %}
+{% block title %}Comentarios · {{ config.texts.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Comentarios estándar</h1>
+    <p class="muted">El boletín lleva el comentario de la franja en la que cae la calificación final.
+      Escribe <code>{{ placeholder }}</code> donde quieras que aparezca el nombre del alumno
+      y <code>{{ surname_placeholder }}</code> para sus apellidos.
+      Los alumnos con un comentario personalizado no se ven afectados.</p>
+  </div>
+</div>
+
+<form method="post" action="/settings/comments" class="stack">
+  {% for band in bands %}
+  <section class="card">
+    <div class="card-head">
+      <h2 class="band-title">{{ level_pill(config, band.level) }}
+        <span class="muted">Calificación final {{ band.range[0] }}–{{ band.range[1] }} %</span></h2>
+      {% if band.is_default %}
+      <span class="badge badge-muted">Texto por defecto</span>
+      {% else %}
+      <button type="submit" name="reset" value="{{ band.level.key }}" class="button button-ghost"
+              data-confirm="¿Volver al texto por defecto de «{{ band.level.label }}»? Se perderá el texto editado.">
+        {{ icon('rotate-ccw') }}<span>Restablecer</span></button>
+      {% endif %}
+    </div>
+    <label for="text-{{ band.level.key }}" class="visually-hidden">Comentario para {{ band.level.label }}</label>
+    {% if band.error %}
+    <p class="field-error" id="text-{{ band.level.key }}-error">{{ icon('circle-alert') }}<span>El comentario no puede superar los {{ config.comment_max_length }} caracteres.</span></p>
+    {% endif %}
+    <textarea id="text-{{ band.level.key }}" name="text:{{ band.level.key }}" rows="4"
+              maxlength="{{ config.comment_max_length }}" data-counter
+              {% if band.error %}aria-invalid="true" aria-describedby="text-{{ band.level.key }}-error"{% endif %}>{{ band.text }}</textarea>
+    {{ char_counter('text-' ~ band.level.key, config.comment_max_length) }}
+  </section>
+  {% endfor %}
+  <div class="form-footer">
+    <button type="submit" class="button">{{ icon('save') }}<span>Guardar comentarios</span></button>
+  </div>
+</form>
+{% endblock %}

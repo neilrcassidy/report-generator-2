@@ -11,13 +11,14 @@ from report_generator.db.engine import make_engine, migrate
 from report_generator.pdf.report import ASSETS_DIR
 from report_generator.settings import Settings
 from report_generator.web.routes import reports, students
+from report_generator.web.routes import settings as settings_routes
 
 STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    # Fail fast on a bad config (e.g. a certification listed in two groups).
+    # Fail fast on a bad config (e.g. overlapping comment bands).
     config = load_config(settings.config_path)
 
     settings.database_path.parent.mkdir(parents=True, exist_ok=True)
@@ -31,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Logo and icons shared with the PDF (single copy, in pdf/assets).
     app.mount("/assets", StaticFiles(directory=ASSETS_DIR), name="assets")
     app.include_router(reports.router)
+    app.include_router(settings_routes.router)
     app.include_router(students.router)
 
     @app.get("/", include_in_schema=False)
