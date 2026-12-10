@@ -454,8 +454,9 @@ textarea:focus-visible { outline: none; border-color: var(--brand); box-shadow: 
 .range-bar { position: relative; height: 3.6rem; margin: var(--space-2) calc(var(--thumb) / 2) 0; }
 .range-seg {
   position: absolute; top: 0; bottom: 0; left: calc(var(--from) * 1%); width: calc((var(--to) - var(--from)) * 1%);
+  /* No padding: a band can shrink to 0 % without pushing past the bar's end. */
+  min-width: 0; padding: 0;
   display: grid; place-content: center; justify-items: center; gap: 1px; overflow: hidden; container-type: inline-size;
-  padding-inline: calc(var(--thumb) / 2 + 2px); /* keep text clear of the handles on both edges */
   background: color-mix(in srgb, var(--level) 30%, var(--surface));
   border-top: 5px solid var(--level);
   color: color-mix(in srgb, var(--level) 45%, var(--text));
@@ -464,10 +465,12 @@ textarea:focus-visible { outline: none; border-color: var(--brand); box-shadow: 
 .range-seg:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
 .range-seg:nth-last-of-type(1) { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .range-pct { font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Centred text kept clear of the handles on both edges (half a thumb + 2px each side). */
+.range-name, .range-pct { max-width: calc(100cqi - var(--thumb) - 4px); }
 /* Narrow bands drop the name, then the numbers (each comment card below still shows its range). */
-.range-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 4rem) { .range-name { display: none; } }
-@container (max-width: 3.4rem) { .range-pct { display: none; } }
+.range-name { overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 5.4rem) { .range-name { display: none; } }
+@container (max-width: 4.8rem) { .range-pct { display: none; } }
 
 .range-handle {
   position: absolute; top: -4px; bottom: -4px; left: calc(var(--thumb) / -2); width: calc(100% + var(--thumb));

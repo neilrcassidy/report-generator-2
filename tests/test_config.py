@@ -34,10 +34,10 @@ def test_shipped_config_is_valid() -> None:
         "Bien",
         "Necesita mejorar",
     ]
-    assert config.band_range("needs_improvement") == (0, 59)
-    assert config.band_range("good") == (60, 74)
-    assert config.band_range("very_good") == (75, 89)
-    assert config.band_range("excellent") == (90, 100)
+    assert config.band_range("needs_improvement") == (0, 45)
+    assert config.band_range("good") == (46, 59)
+    assert config.band_range("very_good") == (60, 79)
+    assert config.band_range("excellent") == (80, 100)
     assert all("{nombre}" in b.default_comment for b in config.comment_bands)
 
 
@@ -50,7 +50,7 @@ def test_default_comments_must_respect_the_length_limit(raw_config: dict[str, An
 
 def test_bands_must_ascend(raw_config: dict[str, Any]) -> None:
     raw = copy.deepcopy(raw_config)
-    raw["comment_bands"][2]["min_grade"] = 50
+    raw["comment_bands"][2]["min_grade"] = 40  # Muy bien starting below Bien (46)
     with pytest.raises(ValidationError, match="ascending"):
         AppConfig.model_validate(raw)
 
@@ -202,8 +202,8 @@ def test_startup_prints_the_error_and_exits(
 def test_with_band_minimums_moves_only_the_given_bands() -> None:
     config = load_config(PROJECT_ROOT / "config" / "config.json")
     moved = config.with_band_minimums({"good": 50, "excellent": 95})
-    assert [b.min_grade for b in moved.comment_bands] == [0, 50, 75, 95]
-    assert moved.band_range("good") == (50, 74)
+    assert [b.min_grade for b in moved.comment_bands] == [0, 50, 60, 95]
+    assert moved.band_range("good") == (50, 59)
     assert moved.band_range("excellent") == (95, 100)
-    assert [b.min_grade for b in config.comment_bands] == [0, 60, 75, 90]  # original untouched
+    assert [b.min_grade for b in config.comment_bands] == [0, 46, 60, 80]  # original untouched
     assert config.with_band_minimums({}) is config

@@ -1,7 +1,5 @@
 """FastAPI application factory."""
 
-from pathlib import Path
-
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -11,10 +9,9 @@ from report_generator.db.backup import backup_database
 from report_generator.db.engine import make_engine, migrate
 from report_generator.pdf.report import ASSETS_DIR
 from report_generator.settings import Settings
+from report_generator.web.deps import STATIC_DIR
 from report_generator.web.routes import health, reports, students, theme
 from report_generator.web.routes import settings as settings_routes
-
-STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

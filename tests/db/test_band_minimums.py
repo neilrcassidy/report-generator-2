@@ -20,7 +20,7 @@ def test_saving_the_default_ranges_leaves_no_rows(client: TestClient) -> None:
     data = {"min:good": "50", "min:very_good": "70", "min:excellent": "95"}
     client.post("/settings/comments", data=data)
     client.post(
-        "/settings/comments", data={"min:good": "60", "min:very_good": "75", "min:excellent": "90"}
+        "/settings/comments", data={"min:good": "46", "min:very_good": "60", "min:excellent": "80"}
     )
     with Session(client.app.state.engine) as session:  # type: ignore[attr-defined]
         assert repo.band_minimums(session) == {}

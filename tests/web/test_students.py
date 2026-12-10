@@ -340,7 +340,7 @@ def test_sort_by_first_name_or_surname(client: TestClient) -> None:
 
 def test_sort_by_level_groups_then_alphabetical(client: TestClient) -> None:
     create_student(client, "Eva Sanz", final="92")
-    create_student(client, "Luis Martín", final="80")
+    create_student(client, "Luis Martín", final="70")  # Muy bien; the others are Excelente
     create_student(client, "Ana López", final="99")
     html = client.get("/students", params={"term": 1, "sort": "-level"}).text
     assert row_order(html) == ["Ana López", "Eva Sanz", "Luis Martín"]

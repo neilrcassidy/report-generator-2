@@ -16,7 +16,7 @@
   <meta name="htmx-config" content='{"responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "422", "swap": true}, {"code": "[45]..", "swap": false, "error": true}], "attributesToSettle": ["style", "width", "height"]}'>
   <title>{% block title %}{{ config.texts.title }}{% endblock %}</title>
   <link rel="icon" href="/assets/logo.png">
-  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+  <link rel="stylesheet" href="{{ static_url('app.css') }}">
   <style>
     :root {
       --brand: {{ config.colors.green_dark }};
@@ -26,15 +26,16 @@
       --warning: {{ config.colors.yellow }};
     }
   </style>
-  <script src="{{ url_for('static', path='htmx.min.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/toast.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/confirm.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/selection.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/counter.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/rows.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/theme.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/ranges.js') }}" defer></script>
-  <script src="{{ url_for('static', path='js/unsaved.js') }}" defer></script>
+  <script src="{{ static_url('htmx.min.js') }}" defer></script>
+  <script src="{{ static_url('js/toast.js') }}" defer></script>
+  <script src="{{ static_url('js/confirm.js') }}" defer></script>
+  <script src="{{ static_url('js/selection.js') }}" defer></script>
+  <script src="{{ static_url('js/counter.js') }}" defer></script>
+  <script src="{{ static_url('js/rows.js') }}" defer></script>
+  <script src="{{ static_url('js/theme.js') }}" defer></script>
+  <script src="{{ static_url('js/ranges.js') }}" defer></script>
+  <script src="{{ static_url('js/defaults.js') }}" defer></script>
+  <script src="{{ static_url('js/unsaved.js') }}" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Saltar al contenido</a>

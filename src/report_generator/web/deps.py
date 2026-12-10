@@ -14,7 +14,22 @@ from report_generator.config import AppConfig
 from report_generator.db import repository as repo
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+STATIC_DIR = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+def static_url(path: str) -> str:
+    """/static/<path>?v=<stamp>: the stamp changes whenever the file does, so browsers never
+    run an old script or stylesheet against a new page (StaticFiles sends no Cache-Control, so
+    unversioned URLs get reused from the cache). Unchanged files stay cached."""
+    try:
+        stat = (STATIC_DIR / path).stat()
+    except OSError:
+        return f"/static/{path}"
+    return f"/static/{path}?v={stat.st_mtime_ns:x}{stat.st_size:x}"
+
+
+templates.env.globals["static_url"] = static_url
 
 TERM_COOKIE = "term"
 TERMS = (1, 2, 3)

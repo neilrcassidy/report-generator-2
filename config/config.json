@@ -99,17 +99,17 @@
     },
     {
       "level": "good",
-      "min_grade": 60,
+      "min_grade": 46,
       "default_comment": "{nombre} ha realizado un buen trabajo durante este trimestre, aunque necesita reforzar algunos aspectos de su aprendizaje para avanzar con mayor seguridad. Recomendamos dedicar tiempo cada semana a repasar los contenidos y practicar de forma específica aquello que necesita consolidar. Es importante mantener esta rutina de trabajo para que su progreso sea más estable y los resultados mejoren durante el próximo trimestre. Gracias por la confianza depositada y feliz año a toda la familia."
     },
     {
       "level": "very_good",
-      "min_grade": 75,
+      "min_grade": 60,
       "default_comment": "{nombre} ha realizado un buen trabajo durante este trimestre, mostrando interés por aprender y una actitud positiva en clase. Aunque su evolución está siendo favorable, todavía tiene margen de mejora. Con algo más de dedicación en los aspectos señalados en este informe, podrá afianzar lo aprendido y avanzar con mayor seguridad. Confiamos en que el próximo trimestre siga progresando. Gracias por la confianza depositada y feliz año a toda la familia."
     },
     {
       "level": "excellent",
-      "min_grade": 90,
+      "min_grade": 80,
       "default_comment": "{nombre} ha realizado un excelente trabajo durante este trimestre, mostrando siempre interés, ganas de aprender y una actitud muy positiva en clase. Ha participado activamente en las actividades, ha interactuado de forma positiva con el resto del grupo y ha realizado los deberes con constancia. Estamos muy contentos con su evolución en el centro y esperamos que continúe en esta línea durante el próximo trimestre. Gracias por la confianza depositada y feliz año a toda la familia."
     }
   ],
@@ -133,7 +133,7 @@
       "landline": "+34 96 202 67 07",
       "mobile": "+34 639 209 234"
     },
-    "email": "infoeasyenglishcenter@gmail.com",
+    "email": "infoeasyenglishcentergmail.com",
     "website": "www.easyenglishcenter.es"
   }
 }

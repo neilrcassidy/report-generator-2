@@ -24,11 +24,12 @@
   <section class="card range-editor" data-range-editor>
     <div class="card-head">
       <h2>Rangos de calificación</h2>
-      {% if not ranges_default %}
-      <button type="submit" name="reset" value="ranges" class="button button-ghost"
-              data-confirm="¿Volver a los rangos por defecto? Los boletines usarán de nuevo esos rangos.">
+      {#- Always shown, off while the handles are at the defaults. With JS (ranges.js) it only
+          moves the handles back on screen: "Guardar cambios" stores it. Without JS it posts
+          reset=ranges and the server resets at once. #}
+      <button type="submit" name="reset" value="ranges" class="button button-ghost" data-range-reset
+              {% if ranges_default %}disabled{% endif %}>
         {{ icon('rotate-ccw') }}<span>Restablecer rangos</span></button>
-      {% endif %}
     </div>
     <p class="muted">Arrastra los marcadores para cambiar dónde empieza cada valoración.</p>
     <div class="range-bar">
@@ -41,7 +42,7 @@
       {% endfor %}
       {% for band in editor if band.handle %}
       <input type="range" class="range-handle" name="min:{{ band.level.key }}" min="0" max="100" step="1"
-             value="{{ band.range[0] }}" data-handle aria-label="Inicio de {{ band.level.label }}"
+             value="{{ band.range[0] }}" data-handle data-default="{{ band.default }}" aria-label="Inicio de {{ band.level.label }}"
              {% if range_error %}aria-invalid="true" aria-describedby="ranges-error"{% endif %}>
       {% endfor %}
     </div>
@@ -65,11 +66,12 @@
     <div class="card-head">
       <h2 class="band-title">{{ level_pill(config, band.level) }}
         <span class="muted">Calificación final <span data-range-min="{{ band.level.key }}">{{ band.range[0] }}</span>–<span data-range-max="{{ band.level.key }}">{{ band.range[1] }}</span> %</span></h2>
-      {% if not band.is_default %}
+      {#- Same as "Restablecer rangos": with JS (defaults.js) it puts the default text back in the
+          box, to be stored with "Guardar cambios"; without JS it posts reset=<level>. #}
       <button type="submit" name="reset" value="{{ band.level.key }}" class="button button-ghost"
-              data-confirm="¿Volver al texto por defecto de «{{ band.level.label }}»? Se perderá el texto editado.">
+              data-text-reset="{{ band.level.key }}" {% if band.text_is_default %}disabled{% endif %}>
         {{ icon('rotate-ccw') }}<span>Restablecer</span></button>
-      {% endif %}
+      <template data-default-text="{{ band.level.key }}">{{ band.default_text }}</template>
     </div>
     <label for="text-{{ band.level.key }}" class="visually-hidden">Comentario para {{ band.level.label }}</label>
     {% if band.error %}

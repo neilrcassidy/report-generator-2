@@ -45,15 +45,25 @@ def _comments_page(
     ranges = dict(zip((b.level for b in config.comment_bands), _ranges(minimums), strict=True))
     # The range editor: worst band left, like the 0-100 bar.
     editor = [
-        {"level": config.level(b.level), "range": ranges[b.level], "handle": i > 0}
-        for i, b in enumerate(config.comment_bands)
+        {
+            "level": config.level(b.level),
+            "range": ranges[b.level],
+            "handle": i > 0,
+            "default": default.min_grade,
+        }
+        for i, (b, default) in enumerate(
+            zip(config.comment_bands, defaults.comment_bands, strict=True)
+        )
     ]
     bands = [
         {
             "level": config.level(b.level),
             "range": ranges[b.level],
             "text": texts[b.level],
-            "is_default": b.level not in overrides,
+            "default_text": b.default_comment.strip(),
+            # The box shows the default text (its "Restablecer" has nothing to do).
+            "text_is_default": clean_comment(texts[b.level]) == b.default_comment.strip(),
+            "is_default": b.level not in overrides,  # nothing saved for this band
             "error": errors.get(b.level),
         }
         # Best band first, like the levels everywhere else.

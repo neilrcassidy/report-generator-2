@@ -52,3 +52,23 @@ def test_downgrade_to_base_and_upgrade_again(tmp_path: Path) -> None:
     assert table_names(url) == set()
     command.upgrade(cfg, "head")
     assert table_names(url) == TABLES
+
+
+def test_upgrade_clears_ranges_saved_before_the_new_defaults(tmp_path: Path) -> None:
+    """Ranges saved under the old defaults are dropped once, so every install uses the new ones."""
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    command.upgrade(alembic_config(url), "e6d84062e762")  # before the reset
+    engine = sa.create_engine(url)
+    try:
+        with engine.begin() as con:
+            con.execute(
+                sa.text(
+                    "insert into bandminimum (level, min_grade, updated_at)"
+                    " values ('good', 55, '2026-12-08 10:00:00')"
+                )
+            )
+        migrate(url)
+        with engine.connect() as con:
+            assert con.execute(sa.text("select count(*) from bandminimum")).scalar() == 0
+    finally:
+        engine.dispose()

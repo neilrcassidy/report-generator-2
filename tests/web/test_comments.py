@@ -24,11 +24,15 @@ def preview(client: TestClient, **params: str) -> str:
 
 
 def test_preview_picks_the_band_of_the_rounded_grade(client: TestClient) -> None:
-    assert "Necesita mejorar" in preview(client, final_grade="59.4", first_name="Ana")
-    good = preview(client, final_grade="59.5", first_name="Ana")
+    # Default ranges: Necesita mejorar 0-45, Bien 46-59, Muy bien 60-79, Excelente 80-100.
+    assert "Necesita mejorar" in preview(client, final_grade="45.4", first_name="Ana")
+    good = preview(client, final_grade="45.5", first_name="Ana")  # rounds to 46
     assert ">Bien<" in good
     assert "Ana" in good and "{nombre}" not in good
-    assert "Excelente" in preview(client, final_grade="90", first_name="Ana")
+    assert ">Bien<" in preview(client, final_grade="59.4", first_name="Ana")
+    assert "Muy bien" in preview(client, final_grade="59.5", first_name="Ana")
+    assert "Muy bien" in preview(client, final_grade="79.4", first_name="Ana")
+    assert "Excelente" in preview(client, final_grade="79.5", first_name="Ana")
 
 
 def test_preview_without_a_grade_asks_for_it(client: TestClient) -> None:
@@ -86,13 +90,28 @@ def test_returning_to_standard_clears_the_custom_comment(client: TestClient) -> 
 def test_stale_warning_when_grade_moves_to_another_band(client: TestClient) -> None:
     ana = create_student(client, "Ana", final="95", comment_mode="custom", comment="Propio.")
     # Grade moves from Excelente to Bien; the custom text is kept unchanged.
-    save_card(client, ana, 1, name="Ana", final="65", comment_mode="custom", comment="Propio.")
+    save_card(client, ana, 1, name="Ana", final="50", comment_mode="custom", comment="Propio.")
     page = html_lib.unescape(client.get(f"/students/{ana}?term=1").text)
     assert "se escribió para la franja «Excelente»" in page
     assert "ahora corresponde a «Bien»" in page
     # Editing the text re-anchors it to the current band.
-    save_card(client, ana, 1, name="Ana", final="65", comment_mode="custom", comment="Nuevo.")
+    save_card(client, ana, 1, name="Ana", final="50", comment_mode="custom", comment="Nuevo.")
     assert "se escribió para la franja" not in client.get(f"/students/{ana}?term=1").text
+
+
+LEVELS = ("excellent", "very_good", "good", "needs_improvement")
+
+
+def button_state(tag: str) -> str:
+    return "disabled" if re.search(r"\sdisabled[\s>]", tag) else "enabled"
+
+
+def text_reset_buttons(html: str) -> dict[str, str]:
+    """Each comment card's "Restablecer" button: level -> 'enabled' / 'disabled'."""
+    return {
+        level: button_state(tag)
+        for tag, level in re.findall(r'(<button[^>]*data-text-reset="(\w+)"[^>]*>)', html)
+    }
 
 
 def page_text(html: str) -> str:
@@ -107,10 +126,15 @@ def range_text(low: int, high: int) -> str:
 def test_settings_page_lists_bands_with_ranges(client: TestClient) -> None:
     page = client.get("/settings/comments").text
     text = page_text(page)
-    for label, low, high in [("Excelente", 90, 100), ("Bien", 60, 74), ("Necesita mejorar", 0, 59)]:
+    for label, low, high in [
+        ("Excelente", 80, 100),
+        ("Muy bien", 60, 79),
+        ("Bien", 46, 59),
+        ("Necesita mejorar", 0, 45),
+    ]:
         assert label in page
         assert f"Calificación final {range_text(low, high)}" in text
-    assert page.count("<span>Restablecer</span>") == 0  # all texts are the defaults
+    assert text_reset_buttons(page) == dict.fromkeys(LEVELS, "disabled")  # all defaults
     assert "por defecto</span>" not in page  # no badges
 
 
@@ -125,7 +149,8 @@ def test_settings_save_changes_cards_without_custom_comment(client: TestClient) 
     assert response.headers["location"] == "/settings/comments?notice=comments_saved"
     assert "¡Enhorabuena, Ana!" in pdf_text(client, ana)
     assert "Solo Bea." in pdf_text(client, bea)
-    assert client.get("/settings/comments").text.count("<span>Restablecer</span>") == 1
+    buttons = text_reset_buttons(client.get("/settings/comments").text)
+    assert buttons == {**dict.fromkeys(LEVELS, "disabled"), "excellent": "enabled"}
 
 
 def test_settings_reset_restores_default(client: TestClient) -> None:
@@ -138,7 +163,7 @@ def test_settings_reset_restores_default(client: TestClient) -> None:
     assert response.headers["location"] == "/settings/comments?notice=comment_reset"
     page = client.get("/settings/comments").text
     assert "Texto editado" not in page
-    assert page.count("<span>Restablecer</span>") == 0
+    assert text_reset_buttons(page) == dict.fromkeys(LEVELS, "disabled")
 
 
 def test_new_student_form_includes_comment_block(client: TestClient) -> None:
@@ -231,6 +256,18 @@ def test_settings_reject_overlong_comment_and_keep_the_texts(client: TestClient)
 # -- Grade ranges ----------------------------------------------------------------------
 
 
+def reset_ranges_button(html: str) -> str:
+    """'enabled' / 'disabled' for the "Restablecer rangos" button, 'missing' if absent."""
+    match = re.search(r"<button[^>]*data-range-reset[^>]*>", html)
+    if not match:
+        return "missing"
+    return "disabled" if re.search(r"\sdisabled[\s>]", match.group(0)) else "enabled"
+
+
+# Where Bien, Muy bien and Excelente start by default (config.json comment_bands).
+DEFAULT_HANDLES = {"good": "46", "very_good": "60", "excellent": "80"}
+
+
 def handles(html: str) -> dict[str, str]:
     return dict(re.findall(r'name="min:(\w+)" min="0" max="100" step="1"\s+value="(\d+)"', html))
 
@@ -244,14 +281,15 @@ def save_ranges(
 
 def test_range_editor_shows_three_handles_and_the_save_button(client: TestClient) -> None:
     page = client.get("/settings/comments").text
-    assert handles(page) == {"good": "60", "very_good": "75", "excellent": "90"}
-    assert "Restablecer rangos" not in page and "Rangos por defecto" not in page
+    assert handles(page) == DEFAULT_HANDLES
+    assert reset_ranges_button(page) == "disabled"  # always there, off at the defaults
+    assert "Rangos por defecto" not in page
     assert "Guardar cambios" in page and "Guardar comentarios" not in page
 
 
 def test_saved_ranges_apply_to_every_card(client: TestClient) -> None:
-    ana = create_student(client, "Ana López", final="55")  # Necesita mejorar -> Bien
-    luis = create_student(client, "Luis Martín", final="92")  # Excelente -> Muy bien
+    ana = create_student(client, "Ana López", final="55")  # Bien, stays Bien (50-69)
+    luis = create_student(client, "Luis Martín", final="92")  # Excelente -> Muy bien (70-94)
     eva = create_student(client, "Eva Sanz", final="96")  # Excelente stays
     response = save_ranges(client, 50, 70, 95)
     assert response.headers["location"] == "/settings/comments?notice=comments_saved"
@@ -261,7 +299,7 @@ def test_saved_ranges_apply_to_every_card(client: TestClient) -> None:
     text = page_text(page)
     for low, high in [(95, 100), (70, 94), (50, 69), (0, 49)]:
         assert f"Calificación final {range_text(low, high)}" in text
-    assert "Restablecer rangos" in page
+    assert reset_ranges_button(page) == "enabled"
 
     # The list, the open-row preview and the PDFs all follow the new ranges.
     rows = page_text(client.get("/students", params={"term": 1, "sort": "-level"}).text)
@@ -279,12 +317,12 @@ def test_saved_ranges_apply_to_every_card(client: TestClient) -> None:
 
 def test_invalid_ranges_are_rejected_and_nothing_is_saved(client: TestClient) -> None:
     for good, very_good, excellent, message in [
-        (75, 60, 90, "debe empezar por encima de la anterior"),
-        (60, 60, 90, "debe empezar por encima de la anterior"),  # an empty band
-        (60, 75, 101, "debe empezar por encima de la anterior"),
-        (0, 75, 90, "debe empezar por encima de la anterior"),  # Necesita mejorar empty
-        ("", 75, 90, "números enteros"),
-        ("sesenta", 75, 90, "números enteros"),
+        (60, 46, 80, "debe empezar por encima de la anterior"),
+        (46, 46, 80, "debe empezar por encima de la anterior"),  # an empty band
+        (46, 60, 101, "debe empezar por encima de la anterior"),
+        (0, 60, 80, "debe empezar por encima de la anterior"),  # Necesita mejorar empty
+        ("", 60, 80, "números enteros"),
+        ("cuarenta", 60, 80, "números enteros"),
     ]:
         response = save_ranges(
             client, good, very_good, excellent, **{"text:good": "Nuevo {nombre}."}
@@ -292,7 +330,7 @@ def test_invalid_ranges_are_rejected_and_nothing_is_saved(client: TestClient) ->
         assert response.status_code == 422, (good, very_good, excellent)
         assert message in html_lib.unescape(response.text)
     page = client.get("/settings/comments").text
-    assert handles(page) == {"good": "60", "very_good": "75", "excellent": "90"}
+    assert handles(page) == DEFAULT_HANDLES
     assert "Nuevo {nombre}." not in html_lib.unescape(page)  # texts weren't saved either
 
 
@@ -301,13 +339,13 @@ def test_reset_ranges_restores_the_defaults(client: TestClient) -> None:
     response = save_ranges(client, 50, 70, 95, reset="ranges")
     assert response.headers["location"] == "/settings/comments?notice=ranges_reset"
     page = client.get("/settings/comments").text
-    assert handles(page) == {"good": "60", "very_good": "75", "excellent": "90"}
-    assert "Restablecer rangos" not in page
+    assert handles(page) == DEFAULT_HANDLES
+    assert reset_ranges_button(page) == "disabled"
 
 
 def test_moving_ranges_flags_custom_comments_written_for_another_band(client: TestClient) -> None:
     ana = create_student(client, "Ana", final="92", comment_mode="custom", comment="Propio.")
-    save_ranges(client, 60, 75, 95)  # 92 is now Muy bien
+    save_ranges(client, 46, 60, 95)  # 92 is now Muy bien
     page = html_lib.unescape(open_page(client, ana))
     assert "se escribió para la franja «Excelente»" in page
     assert "ahora corresponde a «Muy bien»" in page
@@ -334,3 +372,23 @@ def test_comments_page_has_no_term_tabs(client: TestClient) -> None:
     students = client.get("/students?term=2").text
     assert "term-switch" in students
     assert 'aria-current="true">2.º trimestre' in students
+
+
+def test_reset_buttons_change_the_page_only(client: TestClient) -> None:
+    """With JS the reset buttons only put defaults back on screen ("Guardar cambios" stores):
+    no confirm dialogs, and each card carries its default text for the script."""
+    page = html_lib.unescape(client.get("/settings/comments").text)
+    assert reset_ranges_button(page) == "disabled"
+    assert "data-confirm" not in re.search(r"<button[^>]*data-range-reset[^>]*>", page).group(0)  # type: ignore[union-attr]
+    for tag in re.findall(r"<button[^>]*data-text-reset[^>]*>", page):
+        assert "data-confirm" not in tag
+    default = re.search(r'<template data-default-text="good">(.*?)</template>', page, re.S)
+    assert default and default.group(1).startswith("{nombre} ha realizado un buen trabajo")
+    assert 'src="/static/js/defaults.js?v=' in page
+
+
+def test_saved_changes_turn_the_reset_buttons_on(client: TestClient) -> None:
+    save_ranges(client, 46, 60, 85, **{"text:good": "Bien, {nombre}."})
+    page = client.get("/settings/comments").text
+    assert reset_ranges_button(page) == "enabled"
+    assert text_reset_buttons(page) == {**dict.fromkeys(LEVELS, "disabled"), "good": "enabled"}

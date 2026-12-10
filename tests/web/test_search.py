@@ -15,7 +15,7 @@ def student(name: str, grade: float | None = None) -> Student:
 
 
 def rank(grade: float) -> int:
-    """Bands as in config: <60, 60-74, 75-89, >=90."""
+    """Example bands for sorting (independent of config.json): <60, 60-74, 75-89, >=90."""
     return sum(grade >= m for m in (60, 75, 90))
 
 

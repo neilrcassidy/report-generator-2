@@ -1,6 +1,6 @@
 {# Lucide icon from static/icons.svg; decorative (pair it with visible or aria text). #}
 {% macro icon(name, class="") -%}
-  <svg class="icon {{ class }}" aria-hidden="true" focusable="false"><use href="/static/icons.svg#{{ name }}"></use></svg>
+  <svg class="icon {{ class }}" aria-hidden="true" focusable="false"><use href="{{ static_url('icons.svg') }}#{{ name }}"></use></svg>
 {%- endmacro %}
 
 {% macro error(errors, field) -%}

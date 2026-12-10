@@ -10,6 +10,7 @@
   if (!editor) return;
   const handles = [...editor.querySelectorAll("[data-handle]")];
   const segments = [...editor.querySelectorAll("[data-seg]")]; // lowest band first
+  const reset = editor.querySelector("[data-range-reset]");
 
   function setText(selector, value) {
     document.querySelectorAll(selector).forEach((el) => { el.textContent = value; });
@@ -32,7 +33,19 @@
       setText(`[data-range-min="${key}"]`, from);
       setText(`[data-range-max="${key}"]`, next - 1);
     });
+    // "Restablecer rangos" has something to do only while a handle is off its default.
+    if (reset) reset.disabled = handles.every((h) => h.value === h.dataset.default);
   }
+
+  // "Restablecer rangos": back to the defaults on screen only; "Guardar cambios" stores it.
+  // All handles move at once (no clamping against neighbours that are still moving).
+  reset?.addEventListener("click", (event) => {
+    event.preventDefault();
+    for (const handle of handles) handle.value = handle.dataset.default;
+    update(-1);
+    // Tell the page there's an unsaved change (unsaved.js), as if a handle had been dragged.
+    handles[0]?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 
   editor.addEventListener("input", (event) => {
     const index = handles.indexOf(event.target);
